@@ -1,0 +1,6 @@
+{
+  "name": "Forja",
+  "description": "Project selector and creator for a step-by-step game engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
