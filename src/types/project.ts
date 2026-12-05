@@ -81,6 +81,7 @@ export interface GameMap {
   gridSize: number;
   gridCols: number;
   gridRows: number;
+  cameraZoom?: number;
   layers: MapLayer[];
   placements: MapPlacement[];
   createdAt: string;

@@ -502,13 +502,47 @@ export function GameRunModal({
 
   const boardWidth = (activeMap.gridCols || 20) * (activeMap.gridSize || 32);
   const boardHeight = (activeMap.gridRows || 15) * (activeMap.gridSize || 32);
-  const scale = Math.max(
+  const cameraZoom =
+    typeof activeMap.cameraZoom === 'number' && Number.isFinite(activeMap.cameraZoom)
+      ? Math.max(0.5, Math.min(2.5, activeMap.cameraZoom))
+      : 1.0;
+
+  const baseScale = Math.max(
     0.2,
     Math.min(
       (stageSize.width - 24) / Math.max(1, boardWidth),
       (stageSize.height - 24) / Math.max(1, boardHeight)
     )
   );
+  const scale = baseScale * cameraZoom;
+
+  const maxViewW = Math.max(100, stageSize.width - 24);
+  const maxViewH = Math.max(100, stageSize.height - 24);
+  const viewW = Math.min(maxViewW, boardWidth * scale);
+  const viewH = Math.min(maxViewH, boardHeight * scale);
+
+  const targetActor =
+    renderActors.find((a) => a.config.controlMode === 'player') ?? renderActors[0];
+  const targetX = targetActor ? targetActor.x + targetActor.width / 2 : boardWidth / 2;
+  const targetY = targetActor ? targetActor.y + targetActor.height / 2 : boardHeight / 2;
+
+  const targetScreenX = targetX * scale;
+  const targetScreenY = targetY * scale;
+
+  let mapOffsetX = viewW / 2 - targetScreenX;
+  let mapOffsetY = viewH / 2 - targetScreenY;
+
+  if (boardWidth * scale > viewW) {
+    mapOffsetX = Math.max(viewW - boardWidth * scale, Math.min(0, mapOffsetX));
+  } else {
+    mapOffsetX = (viewW - boardWidth * scale) / 2;
+  }
+
+  if (boardHeight * scale > viewH) {
+    mapOffsetY = Math.max(viewH - boardHeight * scale, Math.min(0, mapOffsetY));
+  } else {
+    mapOffsetY = (viewH - boardHeight * scale) / 2;
+  }
 
   const isTouchDevice =
     typeof window !== 'undefined' &&
@@ -642,6 +676,13 @@ export function GameRunModal({
               {activeMap.name}
             </span>
           )}
+
+          <span
+            className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-[3px] bg-[#1D1F25] border border-[#32343C] text-[11px] font-mono text-[#9CA3AF]"
+            title={`Camera zoom configured in map settings (${cameraZoom.toFixed(2)}x)`}
+          >
+            Cam: {cameraZoom.toFixed(2)}×
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -692,8 +733,8 @@ export function GameRunModal({
         {/* Scaled Map World */}
         <div
           style={{
-            width: `${boardWidth * scale}px`,
-            height: `${boardHeight * scale}px`,
+            width: `${viewW}px`,
+            height: `${viewH}px`,
           }}
           className="relative overflow-hidden border border-[#2C303A] shadow-2xl"
         >
@@ -702,7 +743,7 @@ export function GameRunModal({
               width: `${boardWidth}px`,
               height: `${boardHeight}px`,
               backgroundColor: activeMap.backgroundColor || '#0A0B0D',
-              transform: `scale(${scale})`,
+              transform: `translate3d(${mapOffsetX}px, ${mapOffsetY}px, 0) scale(${scale})`,
               transformOrigin: '0 0',
             }}
             className="relative"

@@ -12,6 +12,7 @@
 
 - **Map Grid & Layer Editor**
   - Configurable grid dimensions (`cols × rows`), cell pixel size (`16px`–`64px`), snap-to-grid toggle, and custom background color.
+  - **Camera Distance / Zoom**: Per-map camera distance setting (`0.50× Far` to `2.50× Near` with presets for `Far`, `Wide`, `Normal`, `Close`, `Near`). Dynamically centers and tracks the player during playtesting and exports, ready for scripting engine integration.
   - Multi-layer editing with layer visibility, opacity, lock/unlock protection, layer duplication, ordering, and per-instance layer reassignment.
   - **Global vs. In Map** object overrides: place shared Global objects (`Block`, `Character`, `Decoration`, `Prop`), customize individual map instances without mutating Globals, or push changes back / save as a new Global object.
   - Categories are locked after object creation to keep map logic consistent; Blocks are excluded from the **In Map** object browser.
@@ -28,18 +29,38 @@
 
 - **Live Playtest Runner**
   - Run any map directly inside the editor or from the workspace.
+  - Camera follows the player when zoomed in (`0.5×`–`2.5×`) with boundary clamping.
   - Supports **Platformer** physics (horizontal movement, gravity, solid block collision, Jump) and **Top-Down** movement (`4-Way` / `8-Way`) plus NPC movement patterns (`Idle`, `Patrol Horizontal`, `Patrol Vertical`, `Wander`, `Follow Player`).
   - Touch controls automatically adapt to the active player character (horizontal axis in Platformer, 4-way or 360° in Top-Down, and disabled when no player character is placed).
 
-- **Export to builda.game**
-  - Export a ready-to-run **Builda Bundle (`.zip`)** containing a standalone playable HTML5 `index.html`, serialized `forja-project.json`, and `BUILDA_SETUP.md`, or download standalone HTML5 / JSON files individually.
+- **Export & Publish to builda.game**
+  - Built-in **Builda CLI toolchain** (`.builda-agent/builda` v0.4.188) and **H5 Web SDK** (`builda-sdk.js` v0.38.1) pre-installed and verified with `builda bundle-check`.
+  - One-click client bundle export (`.zip`), standalone playable HTML5 game, and Project JSON.
+  - Full CLI packaging and publishing workflow via `npm run package:builda` and `./.builda-agent/builda publish builda-web.zip`.
 
 ---
 
 ## Publishing to builda.game
 
-Export your project using **Export → Download Builda Bundle (.zip)** inside Forja, then install the Builda game tools in your project folder using:
+To package and publish to Builda directly from the repository:
 
+```bash
+# 1. Package and validate the H5 bundle with Builda bundle-check
+npm run package:builda
+
+# 2. Authenticate your Builda account (opens one-time link)
+./.builda-agent/builda auth
+
+# 3. Publish the verified game bundle to Builda
+./.builda-agent/builda publish builda-web.zip
+```
+
+Or run all in one step:
+```bash
+npm run package:builda && ./.builda-agent/builda publish builda-web.zip
+```
+
+Agent tool setup instruction reference:
 ```text
 Install Builda game tools from https://ai.builda.game/agent/setup.md
 ```

@@ -155,6 +155,7 @@ interface SerializedMap {
   backgroundColor: string;
   width: number;
   height: number;
+  cameraZoom?: number;
   items: SerializedPlacement[];
 }
 
@@ -231,6 +232,10 @@ export function serializeProjectForRuntime(
       backgroundColor: map.backgroundColor || '#0A0B0D',
       width,
       height,
+      cameraZoom:
+        typeof map.cameraZoom === 'number' && Number.isFinite(map.cameraZoom)
+          ? Math.max(0.5, Math.min(2.5, map.cameraZoom))
+          : 1.0,
       items,
     };
   });
@@ -488,13 +493,42 @@ export function generateStandaloneHtml(
         });
       }
 
+      var currentScale = 1;
+      var viewW = 800;
+      var viewH = 600;
+
+      function updateCamera() {
+        var primaryPlayer = actors.find(function (a) { return a.config.controlMode === 'player'; }) || actors[0];
+        var targetX = primaryPlayer ? primaryPlayer.x + primaryPlayer.width / 2 : activeMap.width / 2;
+        var targetY = primaryPlayer ? primaryPlayer.y + primaryPlayer.height / 2 : activeMap.height / 2;
+        var targetScreenX = targetX * currentScale;
+        var targetScreenY = targetY * currentScale;
+        var mapOffsetX = viewW / 2 - targetScreenX;
+        var mapOffsetY = viewH / 2 - targetScreenY;
+        if (activeMap.width * currentScale > viewW) {
+          mapOffsetX = Math.max(viewW - activeMap.width * currentScale, Math.min(0, mapOffsetX));
+        } else {
+          mapOffsetX = (viewW - activeMap.width * currentScale) / 2;
+        }
+        if (activeMap.height * currentScale > viewH) {
+          mapOffsetY = Math.max(viewH - activeMap.height * currentScale, Math.min(0, mapOffsetY));
+        } else {
+          mapOffsetY = (viewH - activeMap.height * currentScale) / 2;
+        }
+        worldEl.style.transform = 'translate3d(' + Math.round(mapOffsetX) + 'px,' + Math.round(mapOffsetY) + 'px,0) scale(' + currentScale + ')';
+      }
+
       function layoutStage() {
         var w = appEl.clientWidth || window.innerWidth;
         var h = appEl.clientHeight || window.innerHeight;
-        var scale = Math.max(0.2, Math.min((w - 16) / Math.max(1, activeMap.width), (h - 16) / Math.max(1, activeMap.height)));
-        wrapEl.style.width = Math.round(activeMap.width * scale) + 'px';
-        wrapEl.style.height = Math.round(activeMap.height * scale) + 'px';
-        worldEl.style.transform = 'scale(' + scale + ')';
+        var zoom = typeof activeMap.cameraZoom === 'number' && activeMap.cameraZoom > 0 ? activeMap.cameraZoom : 1.0;
+        var baseScale = Math.max(0.2, Math.min((w - 16) / Math.max(1, activeMap.width), (h - 16) / Math.max(1, activeMap.height)));
+        currentScale = baseScale * zoom;
+        viewW = Math.min(Math.max(100, w - 16), activeMap.width * currentScale);
+        viewH = Math.min(Math.max(100, h - 16), activeMap.height * currentScale);
+        wrapEl.style.width = Math.round(viewW) + 'px';
+        wrapEl.style.height = Math.round(viewH) + 'px';
+        updateCamera();
         renderHud();
       }
 
@@ -787,6 +821,7 @@ export function generateStandaloneHtml(
           actor.el.style.transform = 'translate3d(' + actor.x + 'px,' + actor.y + 'px,0)';
         });
 
+        updateCamera();
         window.requestAnimationFrame(tick);
       }
 

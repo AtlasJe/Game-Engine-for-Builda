@@ -1,0 +1,13 @@
+{
+  "$schema": "https://ai.builda.game/agent/manifest.schema.json",
+  "name": "forja-engine",
+  "displayName": "Forja Game Engine",
+  "version": "1.0.0",
+  "description": "2D game engine with visual tilemap editor, sprite drawing studio, and adaptive touch controls.",
+  "engine": "h5",
+  "category": "sandBox",
+  "orientation": "landscape",
+  "minChromeMajor": 81,
+  "minIOSMajor": 15,
+  "languages": ["en", "es"]
+}

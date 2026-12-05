@@ -47,6 +47,7 @@ function createDefaultMap(createdAt: string): GameMap {
     gridSize: 32,
     gridCols: 20,
     gridRows: 15,
+    cameraZoom: 1.0,
     layers: createDefaultMapLayers(),
     placements: [],
     createdAt,
@@ -91,6 +92,10 @@ function loadStoredProjects(): GameProject[] {
                     typeof m.gridRows === 'number' && Number.isFinite(m.gridRows)
                       ? Math.max(1, Math.min(128, Math.round(m.gridRows)))
                       : 15,
+                  cameraZoom:
+                    typeof m.cameraZoom === 'number' && Number.isFinite(m.cameraZoom)
+                      ? Math.max(0.5, Math.min(2.5, m.cameraZoom))
+                      : 1.0,
                   layers:
                     Array.isArray(m.layers) && m.layers.length > 0
                       ? m.layers.map((l, lIdx) => ({
@@ -334,6 +339,7 @@ export default function App() {
       gridSize: 32,
       gridCols,
       gridRows,
+      cameraZoom: 1.0,
       layers: createDefaultMapLayers(),
       placements: [],
       createdAt: nowIso,
@@ -361,7 +367,7 @@ export default function App() {
   const handleUpdateMap = (
     projectId: string,
     mapId: string,
-    updates: { name: string; isStart: boolean }
+    updates: { name: string; isStart: boolean; cameraZoom?: number }
   ) => {
     setProjects((prev) =>
       prev.map((p) => {
@@ -370,7 +376,15 @@ export default function App() {
           ...p,
           maps: p.maps.map((m) => {
             if (m.id === mapId) {
-              return { ...m, name: updates.name, isStart: updates.isStart ? true : m.isStart };
+              return {
+                ...m,
+                name: updates.name,
+                isStart: updates.isStart ? true : m.isStart,
+                cameraZoom:
+                  typeof updates.cameraZoom === 'number' && Number.isFinite(updates.cameraZoom)
+                    ? Math.max(0.5, Math.min(2.5, updates.cameraZoom))
+                    : m.cameraZoom ?? 1.0,
+              };
             }
             return updates.isStart ? { ...m, isStart: false } : m;
           }),
@@ -386,7 +400,13 @@ export default function App() {
       updates: Partial<
         Pick<
           GameMap,
-          'backgroundColor' | 'gridSize' | 'gridCols' | 'gridRows' | 'layers' | 'placements'
+          | 'backgroundColor'
+          | 'gridSize'
+          | 'gridCols'
+          | 'gridRows'
+          | 'cameraZoom'
+          | 'layers'
+          | 'placements'
         >
       >
     ) => {

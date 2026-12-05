@@ -18,13 +18,22 @@ interface ProjectViewportProps {
   onDeleteAsset: (assetId: string) => Promise<void> | void;
   onAddMap: (name: string, x: number, y: number, gridCols: number, gridRows: number) => void;
   onMoveMap: (mapId: string, x: number, y: number) => void;
-  onUpdateMap: (mapId: string, updates: { name: string; isStart: boolean }) => void;
+  onUpdateMap: (
+    mapId: string,
+    updates: { name: string; isStart: boolean; cameraZoom?: number }
+  ) => void;
   onUpdateMapData: (
     mapId: string,
     updates: Partial<
       Pick<
         GameMap,
-        'backgroundColor' | 'gridSize' | 'gridCols' | 'gridRows' | 'layers' | 'placements'
+        | 'backgroundColor'
+        | 'gridSize'
+        | 'gridCols'
+        | 'gridRows'
+        | 'cameraZoom'
+        | 'layers'
+        | 'placements'
       >
     >
   ) => void;

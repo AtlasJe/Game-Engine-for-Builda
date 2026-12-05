@@ -8,6 +8,8 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
+    "package:builda": "node scripts/package-builda.js",
+    "publish:builda": "npm run package:builda && ./.builda-agent/builda publish builda-web.zip",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },
@@ -28,7 +30,6 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
