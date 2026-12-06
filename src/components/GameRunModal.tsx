@@ -9,10 +9,25 @@ import {
   RotateCcw,
   Square,
 } from 'lucide-react';
-import type { CharacterConfig, ObjectAssetType, UniversalAsset } from '../types/asset';
+import type {
+  AnimationClip,
+  CharacterAnimationState,
+  CharacterConfig,
+  ColliderShape,
+  CollisionBoxConfig,
+  HitboxConfig,
+  ObjectAnimationsConfig,
+  ObjectAssetType,
+  UniversalAsset,
+} from '../types/asset';
 import type { GameProject, GameUiElement, UiMoveDirection } from '../types/project';
-import { normalizeCharacterConfig, resolvePlacementProps } from '../utils/objects';
-import { ObjectTypeGlyph } from './ObjectAssetModal';
+import {
+  normalizeCharacterConfig,
+  normalizeCollisionBox,
+  normalizeHitboxes,
+  resolvePlacementProps,
+} from '../utils/objects';
+import { ObjectTypeGlyph } from './ObjectTypeGlyph';
 
 interface GameRunModalProps {
   isOpen: boolean;
@@ -34,29 +49,225 @@ interface RuntimeActor {
   grounded: boolean;
   layerId: string;
   layerOpacity: number;
+  baseSpriteUrl?: string;
   spriteUrl?: string;
+  animations?: ObjectAnimationsConfig;
+  animState: CharacterAnimationState;
+  stateTimer: number;
   objectType: ObjectAssetType;
   config: CharacterConfig;
+  collisionBox: CollisionBoxConfig;
+  hitboxes: HitboxConfig[];
   patrolDir: 1 | -1;
   wanderTimer: number;
   wanderVx: number;
   wanderVy: number;
 }
 
-interface SolidRect {
+function resolveClipFrameUrl(
+  clip: AnimationClip | undefined,
+  elapsedSec: number,
+  imagesById: Map<string, UniversalAsset>
+): string | undefined {
+  if (!clip || clip.frames.length === 0) return undefined;
+  const fps = Math.max(1, clip.fps || 8);
+  const rawIdx = Math.floor(Math.max(0, elapsedSec) * fps);
+  const idx =
+    clip.loop !== false
+      ? rawIdx % clip.frames.length
+      : Math.min(clip.frames.length - 1, rawIdx);
+  const frame = clip.frames[idx];
+  if (!frame) return undefined;
+  return imagesById.get(frame.spriteAssetId)?.dataUrl;
+}
+
+function pickCharacterClip(
+  animations: ObjectAnimationsConfig | undefined,
+  state: CharacterAnimationState
+): AnimationClip | undefined {
+  if (!animations) return undefined;
+  const direct = animations[state];
+  if (direct && direct.frames.length > 0) return direct;
+  if (state === 'jump' && animations.fall && animations.fall.frames.length > 0) {
+    return animations.fall;
+  }
+  if (state === 'fall' && animations.jump && animations.jump.frames.length > 0) {
+    return animations.jump;
+  }
+  if (animations.idle && animations.idle.frames.length > 0) {
+    return animations.idle;
+  }
+  return undefined;
+}
+
+interface SolidCollider {
+  id: string;
+  shape: ColliderShape;
   x: number;
   y: number;
   width: number;
   height: number;
+  cx: number;
+  cy: number;
+  r: number;
 }
 
-function overlaps(a: SolidRect, b: SolidRect): boolean {
-  return (
-    a.x < b.x + b.width &&
-    a.x + a.width > b.x &&
-    a.y < b.y + b.height &&
-    a.y + a.height > b.y
+function makeCollider(
+  id: string,
+  entityX: number,
+  entityY: number,
+  entityW: number,
+  entityH: number,
+  cb: CollisionBoxConfig
+): SolidCollider {
+  const x = entityX + (cb.x / 100) * entityW;
+  const y = entityY + (cb.y / 100) * entityH;
+  const width = (cb.width / 100) * entityW;
+  const height = ((cb.shape === 'circle' ? cb.width : cb.height) / 100) * entityH;
+  return {
+    id,
+    shape: cb.shape === 'circle' ? 'circle' : 'box',
+    x,
+    y,
+    width,
+    height,
+    cx: x + width / 2,
+    cy: y + height / 2,
+    r: Math.max(1, Math.min(width, height) / 2),
+  };
+}
+
+function shapesOverlap(a: SolidCollider, b: SolidCollider): boolean {
+  if (a.shape === 'box' && b.shape === 'box') {
+    return (
+      a.x < b.x + b.width - 0.01 &&
+      a.x + a.width > b.x + 0.01 &&
+      a.y < b.y + b.height - 0.01 &&
+      a.y + a.height > b.y + 0.01
+    );
+  }
+  if (a.shape === 'circle' && b.shape === 'circle') {
+    const dx = a.cx - b.cx;
+    const dy = a.cy - b.cy;
+    const rSum = a.r + b.r;
+    return dx * dx + dy * dy < rSum * rSum - 0.05;
+  }
+  const circle = a.shape === 'circle' ? a : b;
+  const box = a.shape === 'box' ? a : b;
+  const closestX = Math.max(box.x, Math.min(circle.cx, box.x + box.width));
+  const closestY = Math.max(box.y, Math.min(circle.cy, box.y + box.height));
+  const dx = circle.cx - closestX;
+  const dy = circle.cy - closestY;
+  return dx * dx + dy * dy < circle.r * circle.r - 0.05;
+}
+
+function actorHitsSolids(actor: RuntimeActor, solids: SolidCollider[]): boolean {
+  if (!actor.collisionBox.enabled) return false;
+  const hull = makeCollider(
+    actor.id,
+    actor.x,
+    actor.y,
+    actor.width,
+    actor.height,
+    actor.collisionBox
   );
+  for (const solid of solids) {
+    if (shapesOverlap(hull, solid)) return true;
+  }
+  return false;
+}
+
+function moveActorX(actor: RuntimeActor, dx: number, solids: SolidCollider[], boardWidth: number) {
+  const prevX = actor.x;
+  const targetX = Math.max(0, Math.min(boardWidth - actor.width, prevX + dx));
+  actor.x = targetX;
+  if (!actor.collisionBox.enabled || solids.length === 0) return;
+
+  const hull = makeCollider(
+    actor.id,
+    actor.x,
+    actor.y,
+    actor.width,
+    actor.height,
+    actor.collisionBox
+  );
+  let collidedSolid: SolidCollider | null = null;
+  for (const solid of solids) {
+    if (shapesOverlap(hull, solid)) {
+      collidedSolid = solid;
+      break;
+    }
+  }
+  if (!collidedSolid) return;
+
+  if (hull.shape === 'box' && collidedSolid.shape === 'box') {
+    const offsetLeft = hull.x - actor.x;
+    if (dx > 0) actor.x = collidedSolid.x - hull.width - offsetLeft;
+    else if (dx < 0) actor.x = collidedSolid.x + collidedSolid.width - offsetLeft;
+    actor.x = Math.max(0, Math.min(boardWidth - actor.width, actor.x));
+    return;
+  }
+
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 8; i++) {
+    const mid = (lo + hi) / 2;
+    actor.x = prevX + (targetX - prevX) * mid;
+    if (actorHitsSolids(actor, solids)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  actor.x = prevX + (targetX - prevX) * lo;
+}
+
+function moveActorY(
+  actor: RuntimeActor,
+  dy: number,
+  solids: SolidCollider[],
+  boardHeight: number
+): boolean {
+  const prevY = actor.y;
+  const targetY = Math.max(0, Math.min(boardHeight - actor.height, prevY + dy));
+  actor.y = targetY;
+
+  let hit = false;
+  if (actor.collisionBox.enabled && solids.length > 0 && actorHitsSolids(actor, solids)) {
+    hit = true;
+    const hull = makeCollider(
+      actor.id,
+      actor.x,
+      actor.y,
+      actor.width,
+      actor.height,
+      actor.collisionBox
+    );
+    const boxHit =
+      hull.shape === 'box'
+        ? solids.find((s) => s.shape === 'box' && shapesOverlap(hull, s))
+        : undefined;
+    if (boxHit) {
+      const offsetTop = hull.y - actor.y;
+      if (dy > 0) actor.y = boxHit.y - hull.height - offsetTop;
+      else if (dy < 0) actor.y = boxHit.y + boxHit.height - offsetTop;
+      actor.y = Math.max(0, Math.min(boardHeight - actor.height, actor.y));
+    } else {
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) / 2;
+        actor.y = prevY + (targetY - prevY) * mid;
+        if (actorHitsSolids(actor, solids)) {
+          hi = mid;
+        } else {
+          lo = mid;
+        }
+      }
+      actor.y = prevY + (targetY - prevY) * lo;
+    }
+  }
+  return hit;
 }
 
 function MoveIcon({
@@ -99,11 +310,15 @@ export function GameRunModal({
   >({});
   const [activeButtons, setActiveButtons] = useState<Record<string, boolean>>({});
   const [renderActors, setRenderActors] = useState<RuntimeActor[]>([]);
+  const [staticAnimUrls, setStaticAnimUrls] = useState<Record<string, string>>({});
   const [stageSize, setStageSize] = useState({ width: 800, height: 500 });
+  const [dragCamCenter, setDragCamCenter] = useState<{ x: number; y: number } | null>(null);
 
   const stageWrapRef = useRef<HTMLDivElement>(null);
   const actorsRef = useRef<RuntimeActor[]>([]);
-  const solidsRef = useRef<SolidRect[]>([]);
+  const solidsRef = useRef<SolidCollider[]>([]);
+  const animElapsedRef = useRef<number>(0);
+  const staticAnimFramesRef = useRef<Record<string, string>>({});
   const pcKeysRef = useRef<Set<string>>(new Set());
   const activeMoveDirsRef = useRef<Map<string, UiMoveDirection>>(new Map());
   const activeJumpBtnsRef = useRef<Set<string>>(new Set());
@@ -111,6 +326,13 @@ export function GameRunModal({
   const joystickTouchRef = useRef<Map<string, { pointerId: number; radius: number }>>(
     new Map()
   );
+  const dragPanRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startCenterX: number;
+    startCenterY: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -125,6 +347,8 @@ export function GameRunModal({
     activeMoveDirsRef.current.clear();
     activeJumpBtnsRef.current.clear();
     joystickVectorsRef.current.clear();
+    dragPanRef.current = null;
+    setDragCamCenter(null);
     setJoystickOffsets({});
     setActiveButtons({});
   }, [isOpen, initialMapId, project.maps, project.activeUiLayoutId]);
@@ -169,6 +393,7 @@ export function GameRunModal({
       height: number;
       opacity: number;
       spriteUrl?: string;
+      animations?: ObjectAnimationsConfig;
       objectType: ObjectAssetType;
     }[] = [];
 
@@ -178,6 +403,10 @@ export function GameRunModal({
         if (pl.layerId !== layer.id) continue;
         const resolved = resolvePlacementProps(pl, objectsById, universalAssets);
         if (resolved.objectType === 'character') continue;
+        const initialDecoFrame =
+          resolved.objectType === 'decoration'
+            ? resolveClipFrameUrl(resolved.animations.decoration, 0, imagesById)
+            : undefined;
         items.push({
           id: pl.id,
           name: resolved.name,
@@ -186,32 +415,32 @@ export function GameRunModal({
           width: pl.width,
           height: pl.height,
           opacity: layer.opacity,
-          spriteUrl: resolved.sprite?.dataUrl,
+          spriteUrl: initialDecoFrame ?? resolved.sprite?.dataUrl,
+          animations:
+            resolved.objectType === 'decoration' ? resolved.animations : undefined,
           objectType: resolved.objectType,
         });
       }
     }
     return items;
-  }, [activeMap, objectsById, universalAssets]);
+  }, [activeMap, objectsById, universalAssets, imagesById]);
 
   const resetActors = useCallback(() => {
     if (!activeMap) return;
     const actors: RuntimeActor[] = [];
-    const solids: SolidRect[] = [];
+    const solids: SolidCollider[] = [];
 
     for (const layer of activeMap.layers) {
       if (!layer.visible) continue;
       for (const pl of activeMap.placements) {
         if (pl.layerId !== layer.id) continue;
         const resolved = resolvePlacementProps(pl, objectsById, universalAssets);
-        if (resolved.objectType === 'block') {
-          solids.push({
-            x: pl.x,
-            y: pl.y,
-            width: pl.width,
-            height: pl.height,
-          });
-        } else if (resolved.objectType === 'character') {
+        if (resolved.objectType === 'character') {
+          const initialIdleUrl = resolveClipFrameUrl(
+            pickCharacterClip(resolved.animations, 'idle'),
+            0,
+            imagesById
+          );
           actors.push({
             id: pl.id,
             name: resolved.name,
@@ -224,22 +453,44 @@ export function GameRunModal({
             grounded: false,
             layerId: layer.id,
             layerOpacity: layer.opacity,
-            spriteUrl: resolved.sprite?.dataUrl,
+            baseSpriteUrl: resolved.sprite?.dataUrl,
+            spriteUrl: initialIdleUrl ?? resolved.sprite?.dataUrl,
+            animations: resolved.animations,
+            animState: 'idle',
+            stateTimer: 0,
             objectType: resolved.objectType,
             config: normalizeCharacterConfig(resolved.characterConfig),
+            collisionBox: normalizeCollisionBox(resolved.collisionBox, 'character'),
+            hitboxes: normalizeHitboxes(resolved.hitboxes),
             patrolDir: 1,
             wanderTimer: 0,
             wanderVx: 0,
             wanderVy: 0,
           });
+        } else if (resolved.collisionBox.enabled) {
+          solids.push(
+            makeCollider(
+              pl.id,
+              pl.x,
+              pl.y,
+              pl.width,
+              pl.height,
+              resolved.collisionBox
+            )
+          );
         }
       }
     }
 
     actorsRef.current = actors;
     solidsRef.current = solids;
+    animElapsedRef.current = 0;
+    staticAnimFramesRef.current = {};
+    dragPanRef.current = null;
+    setDragCamCenter(null);
+    setStaticAnimUrls({});
     setRenderActors(actors.map((a) => ({ ...a })));
-  }, [activeMap, objectsById, universalAssets]);
+  }, [activeMap, objectsById, universalAssets, imagesById]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -299,6 +550,7 @@ export function GameRunModal({
     const step = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
+      animElapsedRef.current += dt;
 
       const pc = project.pcControls;
       const keys = pcKeysRef.current;
@@ -338,6 +590,8 @@ export function GameRunModal({
       const firstPlayer = actors.find((a) => a.config.controlMode === 'player') ?? null;
 
       for (const actor of actors) {
+        const prevX = actor.x;
+        const prevY = actor.y;
         const speed = actor.config.moveSpeed || 160;
         if (actor.config.controlMode === 'player') {
           if (actor.config.perspective === 'platformer') {
@@ -348,27 +602,17 @@ export function GameRunModal({
             }
             actor.vy = Math.min(1600, actor.vy + (actor.config.gravity ?? 900) * dt);
 
-            actor.x += actor.vx * dt;
-            for (const solid of solids) {
-              if (overlaps(actor, solid)) {
-                if (actor.vx > 0) actor.x = solid.x - actor.width;
-                else if (actor.vx < 0) actor.x = solid.x + solid.width;
-              }
-            }
-            actor.x = Math.max(0, Math.min(boardWidth - actor.width, actor.x));
+            moveActorX(actor, actor.vx * dt, solids, boardWidth);
 
-            actor.y += actor.vy * dt;
+            const dyMove = actor.vy * dt;
+            const hitY = moveActorY(actor, dyMove, solids, boardHeight);
             actor.grounded = false;
-            for (const solid of solids) {
-              if (overlaps(actor, solid)) {
-                if (actor.vy > 0) {
-                  actor.y = solid.y - actor.height;
-                  actor.vy = 0;
-                  actor.grounded = true;
-                } else if (actor.vy < 0) {
-                  actor.y = solid.y + solid.height;
-                  actor.vy = 0;
-                }
+            if (hitY) {
+              if (actor.vy > 0) {
+                actor.vy = 0;
+                actor.grounded = true;
+              } else if (actor.vy < 0) {
+                actor.vy = 0;
               }
             }
             if (actor.y >= boardHeight - actor.height) {
@@ -376,9 +620,9 @@ export function GameRunModal({
               actor.vy = 0;
               actor.grounded = true;
             }
-            if (actor.y < 0) {
+            if (actor.y <= 0 && actor.vy < 0) {
               actor.y = 0;
-              if (actor.vy < 0) actor.vy = 0;
+              actor.vy = 0;
             }
           } else {
             let dx = rawInputX;
@@ -392,59 +636,31 @@ export function GameRunModal({
               dx /= mag;
               dy /= mag;
             }
-            actor.x += dx * speed * dt;
-            for (const solid of solids) {
-              if (overlaps(actor, solid)) {
-                if (dx > 0) actor.x = solid.x - actor.width;
-                else if (dx < 0) actor.x = solid.x + solid.width;
-              }
-            }
-            actor.x = Math.max(0, Math.min(boardWidth - actor.width, actor.x));
-
-            actor.y += dy * speed * dt;
-            for (const solid of solids) {
-              if (overlaps(actor, solid)) {
-                if (dy > 0) actor.y = solid.y - actor.height;
-                else if (dy < 0) actor.y = solid.y + solid.height;
-              }
-            }
-            actor.y = Math.max(0, Math.min(boardHeight - actor.height, actor.y));
+            moveActorX(actor, dx * speed * dt, solids, boardWidth);
+            moveActorY(actor, dy * speed * dt, solids, boardHeight);
           }
         } else {
           const pat = actor.config.movementPattern;
           if (pat === 'patrol-horizontal') {
-            actor.x += actor.patrolDir * speed * 0.65 * dt;
-            if (actor.x <= 0) {
-              actor.x = 0;
-              actor.patrolDir = 1;
-            } else if (actor.x >= boardWidth - actor.width) {
-              actor.x = boardWidth - actor.width;
-              actor.patrolDir = -1;
-            } else {
-              for (const solid of solids) {
-                if (overlaps(actor, solid)) {
-                  actor.patrolDir = actor.patrolDir === 1 ? -1 : 1;
-                  actor.x += actor.patrolDir * 2;
-                  break;
-                }
-              }
+            const stepX = actor.patrolDir * speed * 0.65 * dt;
+            moveActorX(actor, stepX, solids, boardWidth);
+            if (
+              actor.x <= 0 ||
+              actor.x >= boardWidth - actor.width ||
+              Math.abs(actor.x - prevX) < Math.abs(stepX) * 0.4
+            ) {
+              actor.patrolDir = actor.patrolDir === 1 ? -1 : 1;
             }
           } else if (pat === 'patrol-vertical') {
-            actor.y += actor.patrolDir * speed * 0.65 * dt;
-            if (actor.y <= 0) {
-              actor.y = 0;
-              actor.patrolDir = 1;
-            } else if (actor.y >= boardHeight - actor.height) {
-              actor.y = boardHeight - actor.height;
-              actor.patrolDir = -1;
-            } else {
-              for (const solid of solids) {
-                if (overlaps(actor, solid)) {
-                  actor.patrolDir = actor.patrolDir === 1 ? -1 : 1;
-                  actor.y += actor.patrolDir * 2;
-                  break;
-                }
-              }
+            const stepY = actor.patrolDir * speed * 0.65 * dt;
+            const hitY = moveActorY(actor, stepY, solids, boardHeight);
+            if (
+              hitY ||
+              actor.y <= 0 ||
+              actor.y >= boardHeight - actor.height ||
+              Math.abs(actor.y - prevY) < Math.abs(stepY) * 0.4
+            ) {
+              actor.patrolDir = actor.patrolDir === 1 ? -1 : 1;
             }
           } else if (pat === 'wander') {
             actor.wanderTimer -= dt;
@@ -455,39 +671,79 @@ export function GameRunModal({
               actor.wanderVy =
                 actor.config.perspective === 'platformer' ? 0 : Math.sin(angle) * speed * 0.5;
             }
-            actor.x = Math.max(0, Math.min(boardWidth - actor.width, actor.x + actor.wanderVx * dt));
-            actor.y = Math.max(0, Math.min(boardHeight - actor.height, actor.y + actor.wanderVy * dt));
+            moveActorX(actor, actor.wanderVx * dt, solids, boardWidth);
+            moveActorY(actor, actor.wanderVy * dt, solids, boardHeight);
           } else if (pat === 'follow-player' && firstPlayer && firstPlayer.id !== actor.id) {
             const dx = firstPlayer.x - actor.x;
             const dy =
               actor.config.perspective === 'platformer' ? 0 : firstPlayer.y - actor.y;
             const dist = Math.hypot(dx, dy);
             if (dist > 4) {
-              actor.x = Math.max(
-                0,
-                Math.min(boardWidth - actor.width, actor.x + (dx / dist) * speed * 0.55 * dt)
-              );
-              actor.y = Math.max(
-                0,
-                Math.min(boardHeight - actor.height, actor.y + (dy / dist) * speed * 0.55 * dt)
-              );
+              moveActorX(actor, (dx / dist) * speed * 0.55 * dt, solids, boardWidth);
+              moveActorY(actor, (dy / dist) * speed * 0.55 * dt, solids, boardHeight);
             }
           }
           if (actor.config.perspective === 'platformer' && pat !== 'patrol-vertical') {
             actor.vy = Math.min(1600, actor.vy + (actor.config.gravity ?? 900) * dt);
-            actor.y += actor.vy * dt;
-            for (const solid of solids) {
-              if (overlaps(actor, solid) && actor.vy > 0) {
-                actor.y = solid.y - actor.height;
-                actor.vy = 0;
-              }
+            const hitY = moveActorY(actor, actor.vy * dt, solids, boardHeight);
+            if (hitY && actor.vy > 0) {
+              actor.vy = 0;
+              actor.grounded = true;
+            } else {
+              actor.grounded = false;
             }
             if (actor.y >= boardHeight - actor.height) {
               actor.y = boardHeight - actor.height;
               actor.vy = 0;
+              actor.grounded = true;
             }
           }
         }
+
+        const movedHoriz = Math.abs(actor.x - prevX) > 0.05 || (actor.config.controlMode === 'player' && Math.abs(actor.vx) > 5);
+        const movedVert = Math.abs(actor.y - prevY) > 0.05;
+        let nextAnimState: CharacterAnimationState = 'idle';
+        if (actor.config.perspective === 'platformer') {
+          if (!actor.grounded) {
+            nextAnimState = actor.vy < -5 ? 'jump' : 'fall';
+          } else if (movedHoriz) {
+            nextAnimState = 'move';
+          } else {
+            nextAnimState = 'idle';
+          }
+        } else if (movedHoriz || movedVert) {
+          nextAnimState = 'move';
+        }
+
+        if (nextAnimState !== actor.animState) {
+          actor.animState = nextAnimState;
+          actor.stateTimer = 0;
+        } else {
+          actor.stateTimer += dt;
+        }
+        const activeClip = pickCharacterClip(actor.animations, actor.animState);
+        actor.spriteUrl =
+          resolveClipFrameUrl(activeClip, actor.stateTimer, imagesById) ??
+          actor.baseSpriteUrl;
+      }
+
+      let animMapChanged = false;
+      const nextStaticMap: Record<string, string> = { ...staticAnimFramesRef.current };
+      for (const item of staticDrawOrder) {
+        const clip = item.animations?.decoration;
+        if (!clip || clip.frames.length === 0) continue;
+        const resolvedUrl =
+          resolveClipFrameUrl(clip, animElapsedRef.current, imagesById) ??
+          item.spriteUrl ??
+          '';
+        if (nextStaticMap[item.id] !== resolvedUrl) {
+          nextStaticMap[item.id] = resolvedUrl;
+          animMapChanged = true;
+        }
+      }
+      if (animMapChanged) {
+        staticAnimFramesRef.current = nextStaticMap;
+        setStaticAnimUrls(nextStaticMap);
       }
 
       setRenderActors(actors.map((a) => ({ ...a })));
@@ -496,7 +752,7 @@ export function GameRunModal({
 
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isOpen, activeMap, project.pcControls]);
+  }, [isOpen, activeMap, project.pcControls, imagesById, staticDrawOrder]);
 
   if (!isOpen || !activeMap) return null;
 
@@ -504,27 +760,73 @@ export function GameRunModal({
   const boardHeight = (activeMap.gridRows || 15) * (activeMap.gridSize || 32);
   const cameraZoom =
     typeof activeMap.cameraZoom === 'number' && Number.isFinite(activeMap.cameraZoom)
-      ? Math.max(0.5, Math.min(2.5, activeMap.cameraZoom))
+      ? Math.max(0.25, Math.min(8.0, activeMap.cameraZoom))
       : 1.0;
+  const cameraMode =
+    activeMap.cameraMode === 'static' ||
+    activeMap.cameraMode === 'drag' ||
+    activeMap.cameraMode === 'follow-main'
+      ? activeMap.cameraMode
+      : 'follow-main';
+
+  const viewW = Math.max(120, stageSize.width);
+  const viewH = Math.max(120, stageSize.height);
+  const refBoardW = Math.min(boardWidth, 640);
+  const refBoardH = Math.min(boardHeight, 480);
 
   const baseScale = Math.max(
     0.2,
     Math.min(
-      (stageSize.width - 24) / Math.max(1, boardWidth),
-      (stageSize.height - 24) / Math.max(1, boardHeight)
+      (viewW - 24) / Math.max(1, refBoardW),
+      (viewH - 24) / Math.max(1, refBoardH)
     )
   );
   const scale = baseScale * cameraZoom;
 
-  const maxViewW = Math.max(100, stageSize.width - 24);
-  const maxViewH = Math.max(100, stageSize.height - 24);
-  const viewW = Math.min(maxViewW, boardWidth * scale);
-  const viewH = Math.min(maxViewH, boardHeight * scale);
-
-  const targetActor =
+  const anchorId = activeMap.mainActorPlacementId ?? null;
+  const anchoredRuntimeActor = anchorId
+    ? renderActors.find((a) => a.id === anchorId)
+    : undefined;
+  const anchoredStaticItem =
+    anchorId && !anchoredRuntimeActor
+      ? staticDrawOrder.find((s) => s.id === anchorId)
+      : undefined;
+  const fallbackActor =
     renderActors.find((a) => a.config.controlMode === 'player') ?? renderActors[0];
-  const targetX = targetActor ? targetActor.x + targetActor.width / 2 : boardWidth / 2;
-  const targetY = targetActor ? targetActor.y + targetActor.height / 2 : boardHeight / 2;
+
+  const mainCenter = anchoredRuntimeActor
+    ? {
+        x: anchoredRuntimeActor.x + anchoredRuntimeActor.width / 2,
+        y: anchoredRuntimeActor.y + anchoredRuntimeActor.height / 2,
+      }
+    : anchoredStaticItem
+    ? {
+        x: anchoredStaticItem.x + anchoredStaticItem.width / 2,
+        y: anchoredStaticItem.y + anchoredStaticItem.height / 2,
+      }
+    : fallbackActor
+    ? {
+        x: fallbackActor.x + fallbackActor.width / 2,
+        y: fallbackActor.y + fallbackActor.height / 2,
+      }
+    : { x: boardWidth / 2, y: boardHeight / 2 };
+
+  let targetX = mainCenter.x;
+  let targetY = mainCenter.y;
+
+  if (cameraMode === 'static') {
+    targetX =
+      typeof activeMap.cameraFocusX === 'number' && Number.isFinite(activeMap.cameraFocusX)
+        ? Math.max(0, Math.min(boardWidth, activeMap.cameraFocusX))
+        : boardWidth / 2;
+    targetY =
+      typeof activeMap.cameraFocusY === 'number' && Number.isFinite(activeMap.cameraFocusY)
+        ? Math.max(0, Math.min(boardHeight, activeMap.cameraFocusY))
+        : boardHeight / 2;
+  } else if (cameraMode === 'drag' && dragCamCenter) {
+    targetX = dragCamCenter.x;
+    targetY = dragCamCenter.y;
+  }
 
   const targetScreenX = targetX * scale;
   const targetScreenY = targetY * scale;
@@ -543,6 +845,41 @@ export function GameRunModal({
   } else {
     mapOffsetY = (viewH - boardHeight * scale) / 2;
   }
+
+  const clampedCenterX = (viewW / 2 - mapOffsetX) / scale;
+  const clampedCenterY = (viewH / 2 - mapOffsetY) / scale;
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (cameraMode !== 'drag' || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragPanRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startCenterX: clampedCenterX,
+      startCenterY: clampedCenterY,
+    };
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragPanRef.current;
+    if (cameraMode !== 'drag' || !drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startClientX;
+    const dy = e.clientY - drag.startClientY;
+    const minX = boardWidth * scale > viewW ? viewW / (2 * scale) : boardWidth / 2;
+    const maxX = boardWidth * scale > viewW ? boardWidth - viewW / (2 * scale) : boardWidth / 2;
+    const minY = boardHeight * scale > viewH ? viewH / (2 * scale) : boardHeight / 2;
+    const maxY = boardHeight * scale > viewH ? boardHeight - viewH / (2 * scale) : boardHeight / 2;
+    const nextX = Math.max(minX, Math.min(maxX, drag.startCenterX - dx / scale));
+    const nextY = Math.max(minY, Math.min(maxY, drag.startCenterY - dy / scale));
+    setDragCamCenter({ x: nextX, y: nextY });
+  };
+
+  const handleStagePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragPanRef.current && dragPanRef.current.pointerId === e.pointerId) {
+      dragPanRef.current = null;
+    }
+  };
 
   const isTouchDevice =
     typeof window !== 'undefined' &&
@@ -679,9 +1016,9 @@ export function GameRunModal({
 
           <span
             className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-[3px] bg-[#1D1F25] border border-[#32343C] text-[11px] font-mono text-[#9CA3AF]"
-            title={`Camera zoom configured in map settings (${cameraZoom.toFixed(2)}x)`}
+            title={`Camera mode & zoom (${cameraMode}, ${cameraZoom.toFixed(2)}x)`}
           >
-            Cam: {cameraZoom.toFixed(2)}×
+            Cam: {cameraMode === 'static' ? 'Static' : cameraMode === 'drag' ? 'Drag' : 'Main'} · {cameraZoom.toFixed(2)}×
           </span>
         </div>
 
@@ -728,58 +1065,68 @@ export function GameRunModal({
 
       <div
         ref={stageWrapRef}
-        className="flex-1 relative flex items-center justify-center overflow-hidden bg-[#050608] touch-none"
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={handleStagePointerEnd}
+        onPointerCancel={handleStagePointerEnd}
+        style={{ backgroundColor: activeMap.backgroundColor || '#0A0B0D' }}
+        className={`flex-1 relative overflow-hidden touch-none ${
+          cameraMode === 'drag' ? 'cursor-grab active:cursor-grabbing' : ''
+        }`}
       >
-        {/* Scaled Map World */}
+        {/* Scaled Map Camera Viewport */}
         <div
           style={{
             width: `${viewW}px`,
             height: `${viewH}px`,
           }}
-          className="relative overflow-hidden border border-[#2C303A] shadow-2xl"
+          className="relative overflow-hidden"
         >
           <div
             style={{
               width: `${boardWidth}px`,
               height: `${boardHeight}px`,
               backgroundColor: activeMap.backgroundColor || '#0A0B0D',
-              transform: `translate3d(${mapOffsetX}px, ${mapOffsetY}px, 0) scale(${scale})`,
+              transform: `translate3d(${Math.round(mapOffsetX)}px, ${Math.round(mapOffsetY)}px, 0) scale(${scale})`,
               transformOrigin: '0 0',
             }}
-            className="relative"
+            className="relative outline outline-1 outline-white/10"
           >
-            {staticDrawOrder.map((item) => (
-              <div
-                key={item.id}
-                style={{
-                  transform: `translate3d(${item.x}px, ${item.y}px, 0)`,
-                  width: `${item.width}px`,
-                  height: `${item.height}px`,
-                  opacity: item.opacity,
-                }}
-                className="absolute top-0 left-0 flex items-center justify-center"
-              >
-                {item.spriteUrl ? (
-                  <img
-                    src={item.spriteUrl}
-                    alt={item.name}
-                    referrerPolicy="no-referrer"
-                    className={`w-full h-full object-contain ${
-                      project.textureFilter === 'nearest'
-                        ? '[image-rendering:pixelated]'
-                        : ''
-                    }`}
-                  />
-                ) : (
-                  <div className="w-full h-full bg-[#262932]/85 border border-[#4B5563] flex items-center justify-center">
-                    <ObjectTypeGlyph
-                      type={item.objectType}
-                      className="w-4 h-4 text-[#D1D5DB]"
+            {staticDrawOrder.map((item) => {
+              const displaySpriteUrl = staticAnimUrls[item.id] || item.spriteUrl;
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    transform: `translate3d(${item.x}px, ${item.y}px, 0)`,
+                    width: `${item.width}px`,
+                    height: `${item.height}px`,
+                    opacity: item.opacity,
+                  }}
+                  className="absolute top-0 left-0 flex items-center justify-center"
+                >
+                  {displaySpriteUrl ? (
+                    <img
+                      src={displaySpriteUrl}
+                      alt={item.name}
+                      referrerPolicy="no-referrer"
+                      className={`w-full h-full object-contain ${
+                        project.textureFilter === 'nearest'
+                          ? '[image-rendering:pixelated]'
+                          : ''
+                      }`}
                     />
-                  </div>
-                )}
-              </div>
-            ))}
+                  ) : (
+                    <div className="w-full h-full bg-[#262932]/85 border border-[#4B5563] flex items-center justify-center">
+                      <ObjectTypeGlyph
+                        type={item.objectType}
+                        className="w-4 h-4 text-[#D1D5DB]"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
             {renderActors.map((actor) => (
               <div
@@ -839,19 +1186,102 @@ export function GameRunModal({
                 transform: 'translate(-50%, -50%)',
               };
 
-              if (el.type === 'decoration') {
+              if (el.type === 'button') {
+                const pressed = Boolean(activeButtons[el.id]);
                 return (
-                  <div
+                  <button
                     key={el.id}
+                    type="button"
                     style={style}
-                    className="absolute pointer-events-none flex items-center justify-center overflow-hidden rounded-[4px]"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setActiveButtons((prev) => ({ ...prev, [el.id]: true }));
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      setActiveButtons((prev) => ({ ...prev, [el.id]: false }));
+                    }}
+                    onPointerCancel={() => {
+                      setActiveButtons((prev) => ({ ...prev, [el.id]: false }));
+                    }}
+                    aria-label={el.label || el.name}
+                    className={`absolute pointer-events-auto touch-none rounded-[6px] flex items-center justify-center overflow-hidden transition-transform cursor-pointer ${
+                      pressed ? 'scale-95 brightness-110' : ''
+                    }`}
                   >
                     {sprite ? (
                       <img
                         src={sprite.dataUrl}
                         alt={el.name}
                         referrerPolicy="no-referrer"
-                        className={`w-full h-full object-contain ${
+                        className={`w-full h-full object-contain pointer-events-none ${
+                          project.textureFilter === 'nearest'
+                            ? '[image-rendering:pixelated]'
+                            : ''
+                        }`}
+                      />
+                    ) : (
+                      <div
+                        style={{ backgroundColor: el.backgroundColor || '#2563EB' }}
+                        className={`w-full h-full border-2 rounded-[6px] flex items-center justify-center px-2 ${
+                          pressed ? 'border-white' : 'border-white/60'
+                        }`}
+                      >
+                        <span className="text-xs font-semibold tracking-wide text-white truncate">
+                          {el.label || el.name}
+                        </span>
+                      </div>
+                    )}
+                  </button>
+                );
+              }
+
+              if (el.type === 'decoration') {
+                const isTouchable = Boolean(el.detectTouch);
+                const touched = isTouchable && Boolean(activeButtons[el.id]);
+                return (
+                  <div
+                    key={el.id}
+                    style={style}
+                    onPointerDown={
+                      isTouchable
+                        ? (e) => {
+                            e.stopPropagation();
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            setActiveButtons((prev) => ({ ...prev, [el.id]: true }));
+                          }
+                        : undefined
+                    }
+                    onPointerUp={
+                      isTouchable
+                        ? (e) => {
+                            e.stopPropagation();
+                            setActiveButtons((prev) => ({ ...prev, [el.id]: false }));
+                          }
+                        : undefined
+                    }
+                    onPointerCancel={
+                      isTouchable
+                        ? () => {
+                            setActiveButtons((prev) => ({ ...prev, [el.id]: false }));
+                          }
+                        : undefined
+                    }
+                    className={`absolute flex items-center justify-center overflow-hidden rounded-[4px] transition-transform ${
+                      isTouchable
+                        ? `pointer-events-auto touch-none cursor-pointer ${
+                            touched ? 'scale-95 brightness-110' : ''
+                          }`
+                        : 'pointer-events-none'
+                    }`}
+                  >
+                    {sprite ? (
+                      <img
+                        src={sprite.dataUrl}
+                        alt={el.name}
+                        referrerPolicy="no-referrer"
+                        className={`w-full h-full object-contain pointer-events-none ${
                           project.textureFilter === 'nearest'
                             ? '[image-rendering:pixelated]'
                             : ''
@@ -860,7 +1290,13 @@ export function GameRunModal({
                     ) : (
                       <div
                         style={{ backgroundColor: el.backgroundColor || '#1E2028' }}
-                        className="w-full h-full border border-[#4B5563] rounded-[4px] flex items-center justify-center px-2"
+                        className={`w-full h-full border rounded-[4px] flex items-center justify-center px-2 ${
+                          touched
+                            ? 'border-white'
+                            : isTouchable
+                            ? 'border-[#60A5FA]/70'
+                            : 'border-[#4B5563]'
+                        }`}
                       >
                         <span className="text-xs font-medium text-[#E5E7EB] truncate">
                           {el.label || el.name}

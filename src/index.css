@@ -12,6 +12,13 @@
     font-family: var(--font-sans);
     background-color: #18191b;
     color: #e5e7eb;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+
+  img {
+    -webkit-user-drag: none;
+    user-select: none;
   }
 }
 

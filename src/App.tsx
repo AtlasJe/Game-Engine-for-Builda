@@ -12,6 +12,9 @@ import type {
   GameMap,
   GameProject,
   GameUiLayout,
+  GameVariable,
+  GameVariableTable,
+  MapCameraMode,
   MapPlacementOverride,
   MobileControlsConfig,
   PcKeyBindings,
@@ -19,7 +22,10 @@ import type {
   SortOrder,
   TextureFilter,
 } from './types/project';
+import { normalizeObjectAnimations } from './utils/animations';
 import { deleteUniversalAsset, loadUniversalAssets, saveUniversalAsset } from './utils/assetStorage';
+import { normalizeCollisionBox, normalizeHitboxes } from './utils/objects';
+import { normalizeObjectScripts } from './utils/scripts';
 import {
   DEFAULT_MOBILE_CONTROLS,
   DEFAULT_PC_CONTROLS,
@@ -28,6 +34,7 @@ import {
   normalizePcControls,
   normalizeUiLayouts,
 } from './utils/ui';
+import { normalizeVariables, normalizeVariableTables } from './utils/variables';
 
 const STORAGE_KEY = 'forja_engine_projects_v1';
 const LEGACY_DEFAULT_IDS = new Set(['proj-plataformas-base', 'proj-espacio-3d']);
@@ -48,6 +55,10 @@ function createDefaultMap(createdAt: string): GameMap {
     gridCols: 20,
     gridRows: 15,
     cameraZoom: 1.0,
+    cameraMode: 'follow-main',
+    cameraFocusX: 320,
+    cameraFocusY: 240,
+    mainActorPlacementId: null,
     layers: createDefaultMapLayers(),
     placements: [],
     createdAt,
@@ -94,8 +105,24 @@ function loadStoredProjects(): GameProject[] {
                       : 15,
                   cameraZoom:
                     typeof m.cameraZoom === 'number' && Number.isFinite(m.cameraZoom)
-                      ? Math.max(0.5, Math.min(2.5, m.cameraZoom))
+                      ? Math.max(0.25, Math.min(8.0, m.cameraZoom))
                       : 1.0,
+                  cameraMode:
+                    m.cameraMode === 'static' || m.cameraMode === 'drag' || m.cameraMode === 'follow-main'
+                      ? (m.cameraMode as MapCameraMode)
+                      : 'follow-main',
+                  cameraFocusX:
+                    typeof m.cameraFocusX === 'number' && Number.isFinite(m.cameraFocusX)
+                      ? m.cameraFocusX
+                      : undefined,
+                  cameraFocusY:
+                    typeof m.cameraFocusY === 'number' && Number.isFinite(m.cameraFocusY)
+                      ? m.cameraFocusY
+                      : undefined,
+                  mainActorPlacementId:
+                    typeof m.mainActorPlacementId === 'string' && m.mainActorPlacementId
+                      ? m.mainActorPlacementId
+                      : null,
                   layers:
                     Array.isArray(m.layers) && m.layers.length > 0
                       ? m.layers.map((l, lIdx) => ({
@@ -134,6 +161,8 @@ function loadStoredProjects(): GameProject[] {
             activeUiLayoutId,
             pcControls: normalizePcControls(p.pcControls),
             mobileControls: normalizeMobileControls(p.mobileControls),
+            variables: normalizeVariables(p.variables),
+            variableTables: normalizeVariableTables(p.variableTables),
             pinned: Boolean(p.pinned),
             createdAt,
             lastOpenedAt: String(p.lastOpenedAt ?? createdAt),
@@ -193,6 +222,58 @@ export default function App() {
 
   useEffect(() => {
     loadUniversalAssets().then(setUniversalAssets);
+  }, []);
+
+  useEffect(() => {
+    const handleGlobalWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+
+    const handleGesture = (e: Event) => {
+      e.preventDefault();
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          (target.tagName === 'INPUT' &&
+            !['button', 'checkbox', 'radio', 'range', 'color', 'submit'].includes(
+              (target as HTMLInputElement).type
+            )) ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
+
+    const handleKeyDownZoom = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '-' || e.key === '=' || e.key === '0')) {
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener('wheel', handleGlobalWheel, { passive: false });
+    window.addEventListener('gesturestart', handleGesture, { passive: false });
+    window.addEventListener('gesturechange', handleGesture, { passive: false });
+    window.addEventListener('gestureend', handleGesture, { passive: false });
+    window.addEventListener('keydown', handleKeyDownZoom);
+    document.addEventListener('contextmenu', handleContextMenu);
+
+    return () => {
+      window.removeEventListener('wheel', handleGlobalWheel);
+      window.removeEventListener('gesturestart', handleGesture);
+      window.removeEventListener('gesturechange', handleGesture);
+      window.removeEventListener('gestureend', handleGesture);
+      window.removeEventListener('keydown', handleKeyDownZoom);
+      document.removeEventListener('contextmenu', handleContextMenu);
+    };
   }, []);
 
   useEffect(() => {
@@ -276,6 +357,8 @@ export default function App() {
       activeUiLayoutId,
       pcControls: { ...DEFAULT_PC_CONTROLS },
       mobileControls: { ...DEFAULT_MOBILE_CONTROLS },
+      variables: [],
+      variableTables: [],
       pinned: false,
       createdAt: nowIso,
       lastOpenedAt: nowIso,
@@ -286,6 +369,27 @@ export default function App() {
     setIsCreateModalOpen(false);
     setActiveProjectId(newProject.id);
   };
+
+  const handleUpdateProjectVariables = useCallback(
+    (
+      projectId: string,
+      variables: GameVariable[],
+      variableTables: GameVariableTable[]
+    ) => {
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                variables: normalizeVariables(variables),
+                variableTables: normalizeVariableTables(variableTables),
+              }
+            : p
+        )
+      );
+    },
+    []
+  );
 
   const handleSaveProjectSettings = (
     projectId: string,
@@ -298,6 +402,8 @@ export default function App() {
       activeUiLayoutId: string;
       pcControls: PcKeyBindings;
       mobileControls: MobileControlsConfig;
+      variables?: GameVariable[];
+      variableTables?: GameVariableTable[];
     }
   ) => {
     setProjects((prev) =>
@@ -313,6 +419,10 @@ export default function App() {
               activeUiLayoutId: updates.activeUiLayoutId,
               pcControls: updates.pcControls,
               mobileControls: updates.mobileControls,
+              ...(updates.variables !== undefined ? { variables: updates.variables } : {}),
+              ...(updates.variableTables !== undefined
+                ? { variableTables: updates.variableTables }
+                : {}),
             }
           : p
       )
@@ -340,6 +450,10 @@ export default function App() {
       gridCols,
       gridRows,
       cameraZoom: 1.0,
+      cameraMode: 'follow-main',
+      cameraFocusX: Math.round((gridCols * 32) / 2),
+      cameraFocusY: Math.round((gridRows * 32) / 2),
+      mainActorPlacementId: null,
       layers: createDefaultMapLayers(),
       placements: [],
       createdAt: nowIso,
@@ -367,7 +481,16 @@ export default function App() {
   const handleUpdateMap = (
     projectId: string,
     mapId: string,
-    updates: { name: string; isStart: boolean; cameraZoom?: number }
+    updates: {
+      name: string;
+      isStart: boolean;
+      backgroundColor?: string;
+      cameraZoom?: number;
+      cameraMode?: MapCameraMode;
+      cameraFocusX?: number;
+      cameraFocusY?: number;
+      mainActorPlacementId?: string | null;
+    }
   ) => {
     setProjects((prev) =>
       prev.map((p) => {
@@ -380,10 +503,27 @@ export default function App() {
                 ...m,
                 name: updates.name,
                 isStart: updates.isStart ? true : m.isStart,
+                backgroundColor:
+                  typeof updates.backgroundColor === 'string' && updates.backgroundColor
+                    ? updates.backgroundColor
+                    : m.backgroundColor,
                 cameraZoom:
                   typeof updates.cameraZoom === 'number' && Number.isFinite(updates.cameraZoom)
-                    ? Math.max(0.5, Math.min(2.5, updates.cameraZoom))
+                    ? Math.max(0.25, Math.min(8.0, updates.cameraZoom))
                     : m.cameraZoom ?? 1.0,
+                cameraMode: updates.cameraMode ?? m.cameraMode ?? 'follow-main',
+                cameraFocusX:
+                  typeof updates.cameraFocusX === 'number' && Number.isFinite(updates.cameraFocusX)
+                    ? updates.cameraFocusX
+                    : m.cameraFocusX,
+                cameraFocusY:
+                  typeof updates.cameraFocusY === 'number' && Number.isFinite(updates.cameraFocusY)
+                    ? updates.cameraFocusY
+                    : m.cameraFocusY,
+                mainActorPlacementId:
+                  updates.mainActorPlacementId !== undefined
+                    ? updates.mainActorPlacementId
+                    : m.mainActorPlacementId,
               };
             }
             return updates.isStart ? { ...m, isStart: false } : m;
@@ -405,6 +545,10 @@ export default function App() {
           | 'gridCols'
           | 'gridRows'
           | 'cameraZoom'
+          | 'cameraMode'
+          | 'cameraFocusX'
+          | 'cameraFocusY'
+          | 'mainActorPlacementId'
           | 'layers'
           | 'placements'
         >
@@ -463,16 +607,36 @@ export default function App() {
                 characterConfig: pl.override.characterConfig
                   ? { ...pl.override.characterConfig }
                   : undefined,
+                collisionBox: pl.override.collisionBox
+                  ? { ...pl.override.collisionBox }
+                  : undefined,
+                hitboxes: pl.override.hitboxes
+                  ? normalizeHitboxes(pl.override.hitboxes)
+                  : undefined,
+                scripts: pl.override.scripts
+                  ? normalizeObjectScripts(pl.override.scripts)
+                  : undefined,
+                animations: pl.override.animations
+                  ? normalizeObjectAnimations(
+                      pl.override.animations,
+                      pl.override.objectType ?? 'block'
+                    )
+                  : undefined,
               }
             : undefined,
         })),
       })),
       uiLayouts: project.uiLayouts.map((layout) => ({
         ...layout,
-        elements: layout.elements.map((el) => ({ ...el })),
+        elements: layout.elements.map((el) => ({
+          ...el,
+          scripts: el.scripts ? normalizeObjectScripts(el.scripts) : undefined,
+        })),
       })),
       pcControls: { ...project.pcControls },
       mobileControls: { ...project.mobileControls },
+      variables: normalizeVariables(project.variables),
+      variableTables: normalizeVariableTables(project.variableTables),
       pinned: false,
       createdAt: nowIso,
       lastOpenedAt: nowIso,
@@ -522,16 +686,36 @@ export default function App() {
               placements: m.placements.map((p) => {
                 if (p.objectId !== assetId) return p;
                 const ov = p.override ?? {};
+                const effectiveType =
+                  ov.objectType !== undefined ? ov.objectType : target.objectType ?? 'block';
                 const nextOverride: MapPlacementOverride = {
                   ...ov,
                   name: ov.name !== undefined ? ov.name : target.name,
-                  objectType:
-                    ov.objectType !== undefined ? ov.objectType : target.objectType ?? 'block',
+                  objectType: effectiveType,
                   spriteAssetId:
                     'spriteAssetId' in ov ? ov.spriteAssetId : target.spriteAssetId ?? null,
                   characterConfig:
                     ov.characterConfig ?? target.characterConfig
                       ? { ...(ov.characterConfig ?? target.characterConfig)! }
+                      : undefined,
+                  collisionBox:
+                    ov.collisionBox ?? target.collisionBox
+                      ? normalizeCollisionBox(ov.collisionBox ?? target.collisionBox, effectiveType)
+                      : undefined,
+                  hitboxes:
+                    ov.hitboxes ?? target.hitboxes
+                      ? normalizeHitboxes(ov.hitboxes ?? target.hitboxes)
+                      : undefined,
+                  scripts:
+                    ov.scripts ?? target.scripts
+                      ? normalizeObjectScripts(ov.scripts ?? target.scripts)
+                      : undefined,
+                  animations:
+                    ov.animations ?? target.animations
+                      ? normalizeObjectAnimations(
+                          ov.animations ?? target.animations,
+                          effectiveType
+                        )
                       : undefined,
                 };
                 return {
@@ -560,6 +744,9 @@ export default function App() {
           onOpenProjectSettings={() => setSettingsProjectId(activeProject.id)}
           onSaveAsset={handleSaveUniversalAsset}
           onDeleteAsset={handleDeleteUniversalAsset}
+          onUpdateVariables={(variables, variableTables) =>
+            handleUpdateProjectVariables(activeProject.id, variables, variableTables)
+          }
           onAddMap={(name, x, y, cols, rows) =>
             handleAddMap(activeProject.id, name, x, y, cols, rows)
           }

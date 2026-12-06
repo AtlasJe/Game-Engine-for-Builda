@@ -6,6 +6,7 @@ import type {
   PcKeyBindings,
   UiMoveDirection,
 } from '../types/project';
+import { normalizeObjectScripts } from './scripts';
 
 export const DEFAULT_PC_CONTROLS: PcKeyBindings = {
   left: 'KeyA',
@@ -62,6 +63,7 @@ export function normalizeUiElement(raw: Partial<GameUiElement>, index = 0): Game
     raw.type === 'joystick' ||
     raw.type === 'move-button' ||
     raw.type === 'jump-button' ||
+    raw.type === 'button' ||
     raw.type === 'decoration'
       ? raw.type
       : 'decoration';
@@ -70,6 +72,7 @@ export function normalizeUiElement(raw: Partial<GameUiElement>, index = 0): Game
     joystick: { w: 112, h: 112 },
     'move-button': { w: 58, h: 58 },
     'jump-button': { w: 72, h: 72 },
+    button: { w: 120, h: 48 },
     decoration: { w: 96, h: 64 },
   };
   const def = defaultSizes[type];
@@ -81,7 +84,7 @@ export function normalizeUiElement(raw: Partial<GameUiElement>, index = 0): Game
   const height =
     typeof raw.height === 'number' && Number.isFinite(raw.height)
       ? Math.max(28, Math.min(320, Math.round(raw.height)))
-      : type === 'decoration'
+      : type === 'decoration' || type === 'button'
       ? def.h
       : width;
 
@@ -112,7 +115,7 @@ export function normalizeUiElement(raw: Partial<GameUiElement>, index = 0): Game
     opacity:
       typeof raw.opacity === 'number' && Number.isFinite(raw.opacity)
         ? Math.max(0.15, Math.min(1, Number(raw.opacity.toFixed(2))))
-        : type === 'decoration'
+        : type === 'decoration' || type === 'button'
         ? 1
         : 0.85,
     direction,
@@ -120,6 +123,8 @@ export function normalizeUiElement(raw: Partial<GameUiElement>, index = 0): Game
     spriteAssetId: typeof raw.spriteAssetId === 'string' ? raw.spriteAssetId : undefined,
     backgroundColor:
       typeof raw.backgroundColor === 'string' ? raw.backgroundColor : undefined,
+    detectTouch: type === 'decoration' ? Boolean(raw.detectTouch) : undefined,
+    scripts: Array.isArray(raw.scripts) ? normalizeObjectScripts(raw.scripts) : undefined,
   };
 }
 
@@ -156,6 +161,8 @@ export function getUiElementTypeLabel(type: GameUiElementType): string {
       return 'Move Button';
     case 'jump-button':
       return 'Jump Button';
+    case 'button':
+      return 'Button';
     case 'decoration':
       return 'UI Decoration';
   }
@@ -220,6 +227,21 @@ export function createUiElementPreset(
       ...overrides,
     });
   }
+  if (type === 'button') {
+    return normalizeUiElement({
+      id,
+      type: 'button',
+      name: 'Button',
+      x: 50,
+      y: 82,
+      width: 120,
+      height: 46,
+      opacity: 0.95,
+      label: 'ACTION',
+      backgroundColor: '#2563EB',
+      ...overrides,
+    });
+  }
   return normalizeUiElement({
     id,
     type: 'decoration',
@@ -230,6 +252,7 @@ export function createUiElementPreset(
     height: 44,
     opacity: 0.95,
     backgroundColor: '#1E2028',
+    detectTouch: false,
     ...overrides,
   });
 }

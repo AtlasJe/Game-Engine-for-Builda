@@ -32,6 +32,76 @@ export interface CanvasConfig {
   cellsY: number;
 }
 
+export type ColliderShape = 'box' | 'circle';
+
+export interface CollisionBoxConfig {
+  enabled: boolean;
+  shape: ColliderShape;
+  /** Offset X as % (-50..150) of object width */
+  x: number;
+  /** Offset Y as % (-50..150) of object height */
+  y: number;
+  /** Width as % (5..200) of object width */
+  width: number;
+  /** Height as % (5..200) of object height */
+  height: number;
+}
+
+export interface HitboxConfig {
+  id: string;
+  name: string;
+  shape: ColliderShape;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ObjectScript {
+  id: string;
+  name: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScriptBackpackItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+  savedAt: string;
+  sourceObjectName?: string;
+}
+
+export type CharacterAnimationState = 'idle' | 'jump' | 'move' | 'fall';
+
+export interface OnionSkinConfig {
+  enabled: boolean;
+  prevFrames: number;
+  nextFrames: number;
+  opacity: number;
+}
+
+export interface AnimationFrame {
+  id: string;
+  spriteAssetId: string;
+}
+
+export interface AnimationClip {
+  frames: AnimationFrame[];
+  fps: number;
+  loop: boolean;
+  onionSkin: OnionSkinConfig;
+}
+
+export interface ObjectAnimationsConfig {
+  decoration?: AnimationClip;
+  idle?: AnimationClip;
+  jump?: AnimationClip;
+  move?: AnimationClip;
+  fall?: AnimationClip;
+}
+
 export interface UniversalAsset {
   id: string;
   kind: AssetKind;
@@ -46,6 +116,10 @@ export interface UniversalAsset {
   objectType?: ObjectAssetType;
   spriteAssetId?: string;
   characterConfig?: CharacterConfig;
+  collisionBox?: CollisionBoxConfig;
+  hitboxes?: HitboxConfig[];
+  scripts?: ObjectScript[];
+  animations?: ObjectAnimationsConfig;
   createdAt: string;
   updatedAt: string;
 }

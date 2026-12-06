@@ -5,12 +5,14 @@ import {
   ArrowRight,
   ArrowUp,
   Check,
+  Code2,
   Copy,
   Gamepad2,
   Images,
   Layers,
   Magnet,
   Monitor,
+  MousePointerClick,
   Pencil,
   Plus,
   Search,
@@ -20,7 +22,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { CanvasConfig, UniversalAsset } from '../types/asset';
+import type { CanvasConfig, ObjectScript, UniversalAsset } from '../types/asset';
 import type {
   GameUiElement,
   GameUiElementType,
@@ -29,9 +31,15 @@ import type {
   UiMoveDirection,
 } from '../types/project';
 import { readImageFileWithDimensions } from '../utils/audio';
+import {
+  cloneObjectScript,
+  createObjectScript,
+  normalizeObjectScripts,
+} from '../utils/scripts';
 import { createUiElementPreset, getUiElementTypeLabel } from '../utils/ui';
 import { CanvasSizeModal } from './CanvasSizeModal';
 import { DrawingEditor } from './DrawingEditor';
+import { ScriptEditorModal } from './ScriptEditorModal';
 
 interface GameUiEditorModalProps {
   isOpen: boolean;
@@ -95,6 +103,8 @@ export function GameUiEditorModal({
   const [existingSearch, setExistingSearch] = useState('');
   const [isCanvasSizeOpen, setIsCanvasSizeOpen] = useState(false);
   const [drawingConfig, setDrawingConfig] = useState<CanvasConfig | null>(null);
+  const [isScriptMenuOpen, setIsScriptMenuOpen] = useState(false);
+  const [activeScriptId, setActiveScriptId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -123,7 +133,10 @@ export function GameUiEditorModal({
     if (!isOpen) return;
     const cloned = initialLayouts.map((l) => ({
       ...l,
-      elements: l.elements.map((el) => ({ ...el })),
+      elements: l.elements.map((el) => ({
+        ...el,
+        scripts: el.scripts ? normalizeObjectScripts(el.scripts) : undefined,
+      })),
     }));
     setLayouts(cloned);
     const validId = cloned.some((l) => l.id === initialActiveId)
@@ -133,6 +146,8 @@ export function GameUiEditorModal({
     setSelectedElementId(null);
     setIsRenamingLayout(false);
     setShowExistingPicker(false);
+    setIsScriptMenuOpen(false);
+    setActiveScriptId(null);
     setError('');
   }, [isOpen, initialLayouts, initialActiveId]);
 
@@ -162,7 +177,7 @@ export function GameUiEditorModal({
   }, [allAssets]);
 
   useEffect(() => {
-    if (!isOpen || isCanvasSizeOpen || drawingConfig) return;
+    if (!isOpen || isCanvasSizeOpen || drawingConfig || isScriptMenuOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isInput =
@@ -194,6 +209,7 @@ export function GameUiEditorModal({
     isOpen,
     isCanvasSizeOpen,
     drawingConfig,
+    isScriptMenuOpen,
     isRenamingLayout,
     showExistingPicker,
     selectedElementId,
@@ -236,6 +252,9 @@ export function GameUiEditorModal({
       name: `${selectedElement.name} (Copy)`,
       x: Math.min(94, selectedElement.x + 5),
       y: Math.min(92, selectedElement.y + 5),
+      scripts: selectedElement.scripts
+        ? selectedElement.scripts.map((sc) => cloneObjectScript(sc, sc.name))
+        : undefined,
     };
     updateActiveElements((els) => [...els, copy]);
     setSelectedElementId(copy.id);
@@ -378,7 +397,7 @@ export function GameUiEditorModal({
     if (drag.mode === 'resize') {
       const target = activeLayout.elements.find((item) => item.id === drag.elementId);
       if (!target) return;
-      if (target.type === 'decoration') {
+      if (target.type === 'decoration' || target.type === 'button') {
         const nextW = Math.max(28, Math.min(320, Math.round(drag.origW + dx)));
         const nextH = Math.max(28, Math.min(320, Math.round(drag.origH + dy)));
         updateActiveElements((els) =>
@@ -646,6 +665,20 @@ export function GameUiEditorModal({
 
               <button
                 type="button"
+                onClick={() => handleAddElement('button')}
+                className="flex items-center gap-2.5 px-3 py-2 bg-[#1B1D23] hover:bg-[#252831] border border-[#2E313A] rounded-[4px] text-left cursor-pointer whitespace-nowrap"
+              >
+                <MousePointerClick className="w-4 h-4 text-[#E5E7EB] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-white">Button</div>
+                  <div className="hidden lg:block text-[10px] text-[#8B93A1]">
+                    Interactive press button
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleAddElement('decoration')}
                 className="flex items-center gap-2.5 px-3 py-2 bg-[#1B1D23] hover:bg-[#252831] border border-[#2E313A] rounded-[4px] text-left cursor-pointer whitespace-nowrap"
               >
@@ -653,7 +686,7 @@ export function GameUiEditorModal({
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-white">UI Decoration</div>
                   <div className="hidden lg:block text-[10px] text-[#8B93A1]">
-                    Visual element only
+                    Visual or touchable panel
                   </div>
                 </div>
               </button>
@@ -816,6 +849,34 @@ export function GameUiEditorModal({
                       </div>
                     )}
 
+                    {el.type === 'button' && (
+                      <div
+                        style={{
+                          backgroundColor: sprite
+                            ? 'transparent'
+                            : el.backgroundColor || '#2563EB',
+                        }}
+                        className={`w-full h-full rounded-[6px] flex items-center justify-center overflow-hidden ${
+                          sprite ? '' : 'border-2 border-white/60 shadow-sm'
+                        }`}
+                      >
+                        {sprite ? (
+                          <img
+                            src={sprite.dataUrl}
+                            alt={el.name}
+                            referrerPolicy="no-referrer"
+                            className={`w-full h-full object-contain pointer-events-none ${
+                              textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
+                            }`}
+                          />
+                        ) : (
+                          <span className="text-xs font-semibold tracking-wide text-white px-2 truncate">
+                            {el.label || el.name}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {el.type === 'decoration' && (
                       <div
                         style={{
@@ -824,7 +885,11 @@ export function GameUiEditorModal({
                             : el.backgroundColor || '#1E2028',
                         }}
                         className={`w-full h-full rounded-[4px] flex items-center justify-center overflow-hidden ${
-                          sprite ? '' : 'border border-[#4B5563]'
+                          sprite
+                            ? ''
+                            : el.detectTouch
+                            ? 'border border-[#60A5FA]/70'
+                            : 'border border-[#4B5563]'
                         }`}
                       >
                         {sprite ? (
@@ -873,8 +938,12 @@ export function GameUiEditorModal({
                     <div className="text-[11px] text-[#8B93A1]">
                       {selectedElement.type === 'jump-button'
                         ? 'Platformer only'
+                        : selectedElement.type === 'button'
+                        ? 'Interactive UI button'
                         : selectedElement.type === 'decoration'
-                        ? 'Decorative only'
+                        ? selectedElement.detectTouch
+                          ? 'Touchable decoration'
+                          : 'Decorative only'
                         : 'Adapts to player control'}
                     </div>
                   </div>
@@ -938,6 +1007,7 @@ export function GameUiEditorModal({
                 )}
 
                 {(selectedElement.type === 'jump-button' ||
+                  selectedElement.type === 'button' ||
                   selectedElement.type === 'decoration') && (
                   <div className="space-y-1">
                     <label htmlFor="ui-el-label" className="block text-[11px] text-[#9CA3AF]">
@@ -949,7 +1019,11 @@ export function GameUiEditorModal({
                       value={selectedElement.label ?? ''}
                       onChange={(e) => updateSelectedElement({ label: e.target.value })}
                       placeholder={
-                        selectedElement.type === 'jump-button' ? 'JUMP' : 'Optional text'
+                        selectedElement.type === 'jump-button'
+                          ? 'JUMP'
+                          : selectedElement.type === 'button'
+                          ? 'ACTION'
+                          : 'Optional text'
                       }
                       maxLength={24}
                       className="w-full h-8 px-2.5 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
@@ -957,7 +1031,30 @@ export function GameUiEditorModal({
                   </div>
                 )}
 
-                {selectedElement.type === 'decoration' ? (
+                {selectedElement.type === 'decoration' && (
+                  <div className="pt-1 border-t border-[#24262C]">
+                    <label className="flex items-start gap-2.5 py-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedElement.detectTouch)}
+                        onChange={(e) =>
+                          updateSelectedElement({ detectTouch: e.target.checked })
+                        }
+                        className="mt-0.5 accent-[#E5E7EB] cursor-pointer"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-medium text-white">
+                          Detect Touch
+                        </span>
+                        <span className="block text-[11px] text-[#8B93A1] leading-snug">
+                          Allow detecting whether this decoration was touched or held.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                )}
+
+                {selectedElement.type === 'decoration' || selectedElement.type === 'button' ? (
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
                       <label htmlFor="ui-el-w" className="block text-[11px] text-[#9CA3AF]">
@@ -1037,7 +1134,8 @@ export function GameUiEditorModal({
                   />
                 </div>
 
-                {selectedElement.type === 'decoration' && (
+                {(selectedElement.type === 'decoration' ||
+                  selectedElement.type === 'button') && (
                   <div className="space-y-2 pt-2 border-t border-[#24262C]">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-medium text-[#D1D5DB]">
@@ -1144,6 +1242,66 @@ export function GameUiEditorModal({
                     )}
                   </div>
                 )}
+
+                {(selectedElement.type === 'button' ||
+                  (selectedElement.type === 'decoration' && selectedElement.detectTouch)) && (
+                  <div className="space-y-2 pt-2 border-t border-[#24262C]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[#D1D5DB]">
+                        Scripts ({selectedElement.scripts?.length ?? 0})
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const existing = selectedElement.scripts ?? [];
+                            const created = createObjectScript(
+                              `Script ${existing.length + 1}`
+                            );
+                            updateSelectedElement({ scripts: [...existing, created] });
+                            setActiveScriptId(created.id);
+                            setIsScriptMenuOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 h-6 px-2 bg-[#25272E] hover:bg-[#30333C] border border-[#363942] rounded-[3px] text-[10px] font-medium text-white cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>New</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveScriptId(selectedElement.scripts?.[0]?.id ?? null);
+                            setIsScriptMenuOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 h-6 px-2 bg-[#E5E7EB] hover:bg-white rounded-[3px] text-[10px] font-semibold text-[#141517] cursor-pointer"
+                        >
+                          <Code2 className="w-3 h-3" />
+                          <span>Menu</span>
+                        </button>
+                      </div>
+                    </div>
+                    {(selectedElement.scripts?.length ?? 0) > 0 && (
+                      <div className="space-y-1 max-h-28 overflow-y-auto">
+                        {selectedElement.scripts?.map((sc) => (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveScriptId(sc.id);
+                              setIsScriptMenuOpen(true);
+                            }}
+                            className="w-full h-7 px-2 bg-[#0F1013] hover:bg-[#1E2028] border border-[#2E3036] rounded-[3px] flex items-center justify-between gap-2 text-left text-[11px] text-white cursor-pointer"
+                          >
+                            <span className="truncate">{sc.name}</span>
+                            <span className="text-[10px] text-[#8B93A1] shrink-0">
+                              {sc.enabled ? 'On' : 'Off'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="text-xs text-[#8B93A1] space-y-1.5">
@@ -1193,6 +1351,19 @@ export function GameUiEditorModal({
             setDrawingConfig(null);
             setShowExistingPicker(false);
           }}
+        />
+      )}
+
+      {selectedElement && (
+        <ScriptEditorModal
+          isOpen={isScriptMenuOpen}
+          ownerLabel={selectedElement.name}
+          scripts={selectedElement.scripts ?? []}
+          initialScriptId={activeScriptId}
+          onClose={() => setIsScriptMenuOpen(false)}
+          onChangeScripts={(nextScripts: ObjectScript[]) =>
+            updateSelectedElement({ scripts: nextScripts })
+          }
         />
       )}
     </>

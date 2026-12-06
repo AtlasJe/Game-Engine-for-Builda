@@ -1,6 +1,26 @@
-import type { ObjectAssetType, UniversalAsset } from '../types/asset';
-import type { GameProject, GameUiLayout } from '../types/project';
+import type {
+  AnimationClip,
+  CollisionBoxConfig,
+  HitboxConfig,
+  ObjectAssetType,
+  ObjectScript,
+  UniversalAsset,
+} from '../types/asset';
+import type {
+  GameProject,
+  GameUiLayout,
+  VariableTableColumn,
+  VariableTableRow,
+  VariableValue,
+  VariableValueType,
+} from '../types/project';
+import { collectAnimationFrameAssetIds } from './animations';
 import { normalizeCharacterConfig, resolvePlacementProps } from './objects';
+import {
+  normalizeVariableTables,
+  normalizeVariables,
+  toBuildaCloudKey,
+} from './variables';
 
 export const BUILDA_AGENT_SETUP_INSTRUCTION =
   'Install Builda game tools from https://ai.builda.game/agent/setup.md';
@@ -135,6 +155,12 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   }, 150);
 }
 
+interface SerializedAnimationClip {
+  frames: string[];
+  fps: number;
+  loop: boolean;
+}
+
 interface SerializedPlacement {
   id: string;
   name: string;
@@ -146,6 +172,28 @@ interface SerializedPlacement {
   objectType: ObjectAssetType;
   spriteUrl?: string;
   characterConfig?: ReturnType<typeof normalizeCharacterConfig>;
+  collisionBox: CollisionBoxConfig;
+  hitboxes: HitboxConfig[];
+  scripts?: ObjectScript[];
+  animations?: Record<string, SerializedAnimationClip>;
+}
+
+export interface SerializedVariable {
+  id: string;
+  name: string;
+  type: VariableValueType;
+  value: VariableValue;
+  savePermanently: boolean;
+  cloudKey: string;
+}
+
+export interface SerializedVariableTable {
+  id: string;
+  name: string;
+  savePermanently: boolean;
+  cloudKey: string;
+  columns: VariableTableColumn[];
+  rows: VariableTableRow[];
 }
 
 interface SerializedMap {
@@ -156,6 +204,10 @@ interface SerializedMap {
   width: number;
   height: number;
   cameraZoom?: number;
+  cameraMode?: 'follow-main' | 'static' | 'drag';
+  cameraFocusX?: number;
+  cameraFocusY?: number;
+  mainActorPlacementId?: string | null;
   items: SerializedPlacement[];
 }
 
@@ -170,6 +222,8 @@ export interface SerializedRuntimePayload {
   activeUiLayoutId: string;
   uiLayouts: GameUiLayout[];
   uiSprites: Record<string, string>;
+  variables: SerializedVariable[];
+  variableTables: SerializedVariableTable[];
   maps: SerializedMap[];
 }
 
@@ -197,6 +251,47 @@ export function serializeProjectForRuntime(
     }
   }
 
+  const normalizedVars = normalizeVariables(project.variables);
+  const normalizedTables = normalizeVariableTables(project.variableTables);
+
+  for (const v of normalizedVars) {
+    if (v.type === 'texture' && typeof v.value === 'string' && v.value) {
+      const img = imagesById.get(v.value);
+      if (img?.dataUrl) uiSprites[v.value] = img.dataUrl;
+    }
+  }
+
+  for (const tbl of normalizedTables) {
+    for (const col of tbl.columns) {
+      if (col.type !== 'texture') continue;
+      for (const row of tbl.rows) {
+        const texId = row.cells[col.id];
+        if (typeof texId === 'string' && texId) {
+          const img = imagesById.get(texId);
+          if (img?.dataUrl) uiSprites[texId] = img.dataUrl;
+        }
+      }
+    }
+  }
+
+  const variables: SerializedVariable[] = normalizedVars.map((v) => ({
+    id: v.id,
+    name: v.name,
+    type: v.type,
+    value: v.value,
+    savePermanently: v.savePermanently,
+    cloudKey: toBuildaCloudKey('var', v.id),
+  }));
+
+  const variableTables: SerializedVariableTable[] = normalizedTables.map((t) => ({
+    id: t.id,
+    name: t.name,
+    savePermanently: t.savePermanently,
+    cloudKey: toBuildaCloudKey('tbl', t.id),
+    columns: t.columns,
+    rows: t.rows,
+  }));
+
   const maps: SerializedMap[] = project.maps.map((map) => {
     const width = (map.gridCols || 20) * (map.gridSize || 32);
     const height = (map.gridRows || 15) * (map.gridSize || 32);
@@ -207,6 +302,40 @@ export function serializeProjectForRuntime(
       for (const pl of map.placements) {
         if (pl.layerId !== layer.id) continue;
         const resolved = resolvePlacementProps(pl, objectsById, universalAssets);
+
+        for (const frameAssetId of collectAnimationFrameAssetIds(resolved.animations)) {
+          if (!uiSprites[frameAssetId]) {
+            const img = imagesById.get(frameAssetId);
+            if (img?.dataUrl) {
+              uiSprites[frameAssetId] = img.dataUrl;
+            }
+          }
+        }
+
+        const serializedAnims: Record<string, SerializedAnimationClip> = {};
+        const serializeClip = (key: string, clip?: AnimationClip) => {
+          if (!clip || clip.frames.length === 0) return;
+          const validIds = clip.frames
+            .map((f) => f.spriteAssetId)
+            .filter((fid) => Boolean(imagesById.get(fid)?.dataUrl));
+          if (validIds.length > 0) {
+            serializedAnims[key] = {
+              frames: validIds,
+              fps: Math.max(1, clip.fps || 8),
+              loop: clip.loop !== false,
+            };
+          }
+        };
+
+        if (resolved.objectType === 'decoration') {
+          serializeClip('decoration', resolved.animations.decoration);
+        } else if (resolved.objectType === 'character') {
+          serializeClip('idle', resolved.animations.idle);
+          serializeClip('move', resolved.animations.move);
+          serializeClip('jump', resolved.animations.jump);
+          serializeClip('fall', resolved.animations.fall);
+        }
+
         items.push({
           id: pl.id,
           name: resolved.name,
@@ -221,6 +350,10 @@ export function serializeProjectForRuntime(
             resolved.objectType === 'character'
               ? normalizeCharacterConfig(resolved.characterConfig)
               : undefined,
+          collisionBox: resolved.collisionBox,
+          hitboxes: resolved.hitboxes,
+          scripts: resolved.scripts.length > 0 ? resolved.scripts : undefined,
+          animations: Object.keys(serializedAnims).length > 0 ? serializedAnims : undefined,
         });
       }
     }
@@ -234,8 +367,21 @@ export function serializeProjectForRuntime(
       height,
       cameraZoom:
         typeof map.cameraZoom === 'number' && Number.isFinite(map.cameraZoom)
-          ? Math.max(0.5, Math.min(2.5, map.cameraZoom))
+          ? Math.max(0.25, Math.min(8.0, map.cameraZoom))
           : 1.0,
+      cameraMode:
+        map.cameraMode === 'static' || map.cameraMode === 'drag' || map.cameraMode === 'follow-main'
+          ? map.cameraMode
+          : 'follow-main',
+      cameraFocusX:
+        typeof map.cameraFocusX === 'number' && Number.isFinite(map.cameraFocusX)
+          ? Math.round(map.cameraFocusX)
+          : Math.round(width / 2),
+      cameraFocusY:
+        typeof map.cameraFocusY === 'number' && Number.isFinite(map.cameraFocusY)
+          ? Math.round(map.cameraFocusY)
+          : Math.round(height / 2),
+      mainActorPlacementId: map.mainActorPlacementId ?? null,
       items,
     };
   });
@@ -251,6 +397,8 @@ export function serializeProjectForRuntime(
     activeUiLayoutId: project.activeUiLayoutId,
     uiLayouts: project.uiLayouts,
     uiSprites,
+    variables,
+    variableTables,
     maps,
   };
 }
@@ -281,6 +429,7 @@ export function generateStandaloneHtml(
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>${safeTitle}</title>
+  <script src="builda-sdk.js"></script>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     html, body {
@@ -396,9 +545,28 @@ export function generateStandaloneHtml(
       justify-content: center;
       cursor: pointer;
     }
+    .ui-action-btn {
+      pointer-events: auto;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.08s ease, filter 0.08s ease;
+    }
+    .ui-touch-deco {
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform 0.08s ease, filter 0.08s ease;
+    }
     .ui-btn-active {
       background: rgba(255, 255, 255, 0.35) !important;
       border-color: #FFFFFF !important;
+    }
+    .ui-touch-active {
+      transform: translate(-50%, -50%) scale(0.95) !important;
+      filter: brightness(1.12);
     }
   </style>
 </head>
@@ -410,6 +578,9 @@ export function generateStandaloneHtml(
 
   <script>
     (function () {
+      if (window.Builda && window.Builda.runtime && typeof window.Builda.runtime.ready === 'function') {
+        window.Builda.runtime.ready();
+      }
       var GAME = ${safeInlineJson(payload)};
       var appEl = document.getElementById('app');
       var wrapEl = document.getElementById('world-wrap');
@@ -421,14 +592,263 @@ export function generateStandaloneHtml(
 
       var solids = [];
       var actors = [];
+      var animatedStatics = [];
+      var animElapsed = 0;
+      var staticTargets = {};
+      var entityColliders = [];
       var keys = new Set();
       var moveDirs = new Map();
       var jumpBtns = new Set();
       var joyVecs = new Map();
+      var uiState = {};
       var activeLayoutId = GAME.activeUiLayoutId;
+      var dragCamCenter = null;
+      var dragState = null;
+      var clampedCenterX = activeMap.width / 2;
+      var clampedCenterY = activeMap.height / 2;
 
-      function overlaps(a, b) {
-        return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+      var ForjaVars = {};
+      var ForjaTables = {};
+      (GAME.variables || []).forEach(function (v) {
+        ForjaVars[v.name] = v.value;
+      });
+      (GAME.variableTables || []).forEach(function (t) {
+        ForjaTables[t.name] = {
+          columns: t.columns || [],
+          rows: t.rows || []
+        };
+      });
+      window.ForjaVars = ForjaVars;
+      window.ForjaTables = ForjaTables;
+      window.ForjaUiState = uiState;
+      window.ForjaColliders = { entities: entityColliders, solids: solids };
+
+      var textEnc = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+      var textDec = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+
+      function encodeCloudValue(val) {
+        var json = JSON.stringify(val);
+        if (textEnc) return textEnc.encode(json);
+        var arr = new Uint8Array(json.length);
+        for (var i = 0; i < json.length; i++) arr[i] = json.charCodeAt(i) & 255;
+        return arr;
+      }
+
+      function decodeCloudValue(raw) {
+        if (raw == null) return undefined;
+        try {
+          if (typeof raw === 'string') return JSON.parse(raw);
+          if (raw instanceof Uint8Array) {
+            var str = textDec ? textDec.decode(raw) : String.fromCharCode.apply(null, Array.from(raw));
+            return JSON.parse(str);
+          }
+          if (Array.isArray(raw)) {
+            var u8 = new Uint8Array(raw);
+            var s2 = textDec ? textDec.decode(u8) : String.fromCharCode.apply(null, raw);
+            return JSON.parse(s2);
+          }
+        } catch (e) {
+          return undefined;
+        }
+        return undefined;
+      }
+
+      function buildCloudEntries() {
+        var entries = [];
+        (GAME.variables || []).forEach(function (v) {
+          if (v.savePermanently) {
+            entries.push({ key: v.cloudKey, value: encodeCloudValue(ForjaVars[v.name]) });
+          }
+        });
+        (GAME.variableTables || []).forEach(function (t) {
+          if (t.savePermanently) {
+            var tbl = ForjaTables[t.name];
+            entries.push({ key: t.cloudKey, value: encodeCloudValue(tbl ? tbl.rows : t.rows) });
+          }
+        });
+        return entries;
+      }
+
+      async function saveBuildaCloudVariables() {
+        var kv = window.Builda && window.Builda.privateKV;
+        if (!kv || typeof kv.setMany !== 'function') return;
+        var entries = buildCloudEntries();
+        for (var i = 0; i < entries.length; i += 32) {
+          var chunk = entries.slice(i, i + 32);
+          if (chunk.length > 0) {
+            try { await kv.setMany(chunk); } catch (e) {}
+          }
+        }
+      }
+      window.saveBuildaCloudVariables = saveBuildaCloudVariables;
+
+      async function initBuildaCloudStorage() {
+        var kv = window.Builda && window.Builda.privateKV;
+        if (!kv || typeof kv.getMany !== 'function') return;
+        var varKeys = (GAME.variables || []).filter(function (v) { return v.savePermanently; });
+        var tblKeys = (GAME.variableTables || []).filter(function (t) { return t.savePermanently; });
+        var allKeys = varKeys.map(function (v) { return v.cloudKey; }).concat(tblKeys.map(function (t) { return t.cloudKey; }));
+        if (allKeys.length === 0) return;
+
+        var loaded = {};
+        for (var i = 0; i < allKeys.length; i += 32) {
+          var batch = allKeys.slice(i, i + 32);
+          try {
+            var res = await kv.getMany(batch);
+            if (res && typeof res === 'object') {
+              Object.keys(res).forEach(function (k) { loaded[k] = res[k]; });
+            }
+          } catch (e) {}
+        }
+
+        var missing = [];
+        varKeys.forEach(function (v) {
+          var parsed = decodeCloudValue(loaded[v.cloudKey]);
+          if (parsed !== undefined) {
+            ForjaVars[v.name] = parsed;
+          } else {
+            missing.push({ key: v.cloudKey, value: encodeCloudValue(ForjaVars[v.name]) });
+          }
+        });
+        tblKeys.forEach(function (t) {
+          var parsed = decodeCloudValue(loaded[t.cloudKey]);
+          if (Array.isArray(parsed) && ForjaTables[t.name]) {
+            ForjaTables[t.name].rows = parsed;
+          } else {
+            missing.push({ key: t.cloudKey, value: encodeCloudValue(t.rows || []) });
+          }
+        });
+
+        if (missing.length > 0 && typeof kv.setMany === 'function') {
+          for (var j = 0; j < missing.length; j += 32) {
+            try { await kv.setMany(missing.slice(j, j + 32)); } catch (e) {}
+          }
+        }
+      }
+      initBuildaCloudStorage();
+
+      function makeCollider(id, ex, ey, ew, eh, cb) {
+        var c = cb || { enabled: false, shape: 'box', x: 0, y: 0, width: 100, height: 100 };
+        var x = ex + (c.x / 100) * ew;
+        var y = ey + (c.y / 100) * eh;
+        var w = (c.width / 100) * ew;
+        var h = ((c.shape === 'circle' ? c.width : c.height) / 100) * eh;
+        return {
+          id: id,
+          shape: c.shape === 'circle' ? 'circle' : 'box',
+          x: x,
+          y: y,
+          width: w,
+          height: h,
+          cx: x + w / 2,
+          cy: y + h / 2,
+          r: Math.max(1, Math.min(w, h) / 2)
+        };
+      }
+
+      function shapesOverlap(a, b) {
+        if (a.shape === 'box' && b.shape === 'box') {
+          return a.x < b.x + b.width - 0.01 && a.x + a.width > b.x + 0.01 && a.y < b.y + b.height - 0.01 && a.y + a.height > b.y + 0.01;
+        }
+        if (a.shape === 'circle' && b.shape === 'circle') {
+          var dx = a.cx - b.cx;
+          var dy = a.cy - b.cy;
+          var rs = a.r + b.r;
+          return dx * dx + dy * dy < rs * rs - 0.05;
+        }
+        var circle = a.shape === 'circle' ? a : b;
+        var box = a.shape === 'box' ? a : b;
+        var clX = Math.max(box.x, Math.min(circle.cx, box.x + box.width));
+        var clY = Math.max(box.y, Math.min(circle.cy, box.y + box.height));
+        var ddx = circle.cx - clX;
+        var ddy = circle.cy - clY;
+        return ddx * ddx + ddy * ddy < circle.r * circle.r - 0.05;
+      }
+
+      function actorHitsSolids(actor) {
+        if (!actor.collisionBox || !actor.collisionBox.enabled) return false;
+        var hull = makeCollider(actor.id, actor.x, actor.y, actor.width, actor.height, actor.collisionBox);
+        for (var i = 0; i < solids.length; i++) {
+          if (shapesOverlap(hull, solids[i])) return true;
+        }
+        return false;
+      }
+
+      function moveActorX(actor, dx, boardW) {
+        var prevX = actor.x;
+        var targetX = Math.max(0, Math.min(boardW - actor.width, prevX + dx));
+        actor.x = targetX;
+        if (!actor.collisionBox || !actor.collisionBox.enabled || solids.length === 0) return;
+        var hull = makeCollider(actor.id, actor.x, actor.y, actor.width, actor.height, actor.collisionBox);
+        var hit = null;
+        for (var i = 0; i < solids.length; i++) {
+          if (shapesOverlap(hull, solids[i])) { hit = solids[i]; break; }
+        }
+        if (!hit) return;
+        if (hull.shape === 'box' && hit.shape === 'box') {
+          var offL = hull.x - actor.x;
+          if (dx > 0) actor.x = hit.x - hull.width - offL;
+          else if (dx < 0) actor.x = hit.x + hit.width - offL;
+          actor.x = Math.max(0, Math.min(boardW - actor.width, actor.x));
+          return;
+        }
+        var lo = 0, hi = 1;
+        for (var k = 0; k < 8; k++) {
+          var mid = (lo + hi) / 2;
+          actor.x = prevX + (targetX - prevX) * mid;
+          if (actorHitsSolids(actor)) hi = mid; else lo = mid;
+        }
+        actor.x = prevX + (targetX - prevX) * lo;
+      }
+
+      function moveActorY(actor, dy, boardH) {
+        var prevY = actor.y;
+        var targetY = Math.max(0, Math.min(boardH - actor.height, prevY + dy));
+        actor.y = targetY;
+        var hitAny = false;
+        if (actor.collisionBox && actor.collisionBox.enabled && solids.length > 0 && actorHitsSolids(actor)) {
+          hitAny = true;
+          var hull = makeCollider(actor.id, actor.x, actor.y, actor.width, actor.height, actor.collisionBox);
+          var boxHit = null;
+          if (hull.shape === 'box') {
+            for (var i = 0; i < solids.length; i++) {
+              if (solids[i].shape === 'box' && shapesOverlap(hull, solids[i])) { boxHit = solids[i]; break; }
+            }
+          }
+          if (boxHit) {
+            var offT = hull.y - actor.y;
+            if (dy > 0) actor.y = boxHit.y - hull.height - offT;
+            else if (dy < 0) actor.y = boxHit.y + boxHit.height - offT;
+            actor.y = Math.max(0, Math.min(boardH - actor.height, actor.y));
+          } else {
+            var lo = 0, hi = 1;
+            for (var k = 0; k < 8; k++) {
+              var mid = (lo + hi) / 2;
+              actor.y = prevY + (targetY - prevY) * mid;
+              if (actorHitsSolids(actor)) hi = mid; else lo = mid;
+            }
+            actor.y = prevY + (targetY - prevY) * lo;
+          }
+        }
+        return hitAny;
+      }
+
+      function resolveClipFrameUrl(clip, elapsedSec) {
+        if (!clip || !clip.frames || clip.frames.length === 0) return null;
+        var fps = Math.max(1, clip.fps || 8);
+        var rawIdx = Math.floor(Math.max(0, elapsedSec) * fps);
+        var idx = clip.loop !== false ? rawIdx % clip.frames.length : Math.min(clip.frames.length - 1, rawIdx);
+        var frameId = clip.frames[idx];
+        return (frameId && GAME.uiSprites && GAME.uiSprites[frameId]) || null;
+      }
+
+      function pickCharacterClip(anims, state) {
+        if (!anims) return null;
+        if (anims[state] && anims[state].frames && anims[state].frames.length > 0) return anims[state];
+        if (state === 'jump' && anims.fall && anims.fall.frames && anims.fall.frames.length > 0) return anims.fall;
+        if (state === 'fall' && anims.jump && anims.jump.frames && anims.jump.frames.length > 0) return anims.jump;
+        if (anims.idle && anims.idle.frames && anims.idle.frames.length > 0) return anims.idle;
+        return null;
       }
 
       function initMap(map) {
@@ -438,6 +858,13 @@ export function generateStandaloneHtml(
         worldEl.style.backgroundColor = map.backgroundColor || '#0A0B0D';
         solids = [];
         actors = [];
+        animatedStatics = [];
+        animElapsed = 0;
+        entityColliders = [];
+        window.ForjaColliders = { entities: entityColliders, solids: solids };
+        staticTargets = {};
+        dragCamCenter = null;
+        dragState = null;
 
         map.items.forEach(function (item) {
           var div = document.createElement('div');
@@ -447,12 +874,21 @@ export function generateStandaloneHtml(
           div.style.opacity = String(item.layerOpacity);
           div.style.transform = 'translate3d(' + item.x + 'px,' + item.y + 'px,0)';
 
-          if (item.spriteUrl) {
-            var img = document.createElement('img');
-            img.src = item.spriteUrl;
-            img.alt = item.name || '';
-            if (GAME.textureFilter === 'nearest') img.className = 'pixelated';
-            div.appendChild(img);
+          var initialAnimUrl = null;
+          if (item.objectType === 'character' && item.animations) {
+            initialAnimUrl = resolveClipFrameUrl(pickCharacterClip(item.animations, 'idle'), 0);
+          } else if (item.objectType === 'decoration' && item.animations && item.animations.decoration) {
+            initialAnimUrl = resolveClipFrameUrl(item.animations.decoration, 0);
+          }
+          var initialSrc = initialAnimUrl || item.spriteUrl || null;
+          var imgEl = null;
+
+          if (initialSrc) {
+            imgEl = document.createElement('img');
+            imgEl.src = initialSrc;
+            imgEl.alt = item.name || '';
+            if (GAME.textureFilter === 'nearest') imgEl.className = 'pixelated';
+            div.appendChild(imgEl);
           } else {
             var box = document.createElement('div');
             box.className = 'fallback-box';
@@ -462,12 +898,33 @@ export function generateStandaloneHtml(
 
           worldEl.appendChild(div);
 
-          if (item.objectType === 'block') {
-            solids.push({ x: item.x, y: item.y, width: item.width, height: item.height });
-          } else if (item.objectType === 'character') {
+          var cb = item.collisionBox || {
+            enabled: item.objectType === 'block' || item.objectType === 'character',
+            shape: 'box',
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100
+          };
+          var hbs = Array.isArray(item.hitboxes) ? item.hitboxes : [];
+          entityColliders.push({
+            id: item.id,
+            name: item.name,
+            objectType: item.objectType,
+            collisionBox: cb,
+            hitboxes: hbs
+          });
+
+          if (item.objectType === 'character') {
             actors.push({
               id: item.id,
               el: div,
+              imgEl: imgEl,
+              baseSpriteUrl: item.spriteUrl || null,
+              lastSpriteUrl: initialSrc,
+              animations: item.animations || null,
+              animState: 'idle',
+              stateTimer: 0,
               x: item.x,
               y: item.y,
               width: item.width,
@@ -479,6 +936,8 @@ export function generateStandaloneHtml(
               wanderTimer: 0,
               wanderVx: 0,
               wanderVy: 0,
+              collisionBox: cb,
+              hitboxes: hbs,
               config: item.characterConfig || {
                 perspective: 'platformer',
                 controlMode: 'player',
@@ -489,6 +948,19 @@ export function generateStandaloneHtml(
                 directions: '8-way'
               }
             });
+          } else {
+            staticTargets[item.id] = { x: item.x, y: item.y, width: item.width, height: item.height };
+            if (item.objectType === 'decoration' && item.animations && item.animations.decoration && imgEl) {
+              animatedStatics.push({
+                imgEl: imgEl,
+                clip: item.animations.decoration,
+                baseSpriteUrl: item.spriteUrl || null,
+                lastUrl: initialSrc
+              });
+            }
+            if (cb.enabled) {
+              solids.push(makeCollider(item.id, item.x, item.y, item.width, item.height, cb));
+            }
           }
         });
       }
@@ -497,10 +969,39 @@ export function generateStandaloneHtml(
       var viewW = 800;
       var viewH = 600;
 
-      function updateCamera() {
+      function getMainCenter() {
+        var anchorId = activeMap.mainActorPlacementId;
+        if (anchorId) {
+          var anchoredActor = actors.find(function (a) { return a.id === anchorId; });
+          if (anchoredActor) {
+            return { x: anchoredActor.x + anchoredActor.width / 2, y: anchoredActor.y + anchoredActor.height / 2 };
+          }
+          var anchoredStatic = staticTargets[anchorId];
+          if (anchoredStatic) {
+            return { x: anchoredStatic.x + anchoredStatic.width / 2, y: anchoredStatic.y + anchoredStatic.height / 2 };
+          }
+        }
         var primaryPlayer = actors.find(function (a) { return a.config.controlMode === 'player'; }) || actors[0];
-        var targetX = primaryPlayer ? primaryPlayer.x + primaryPlayer.width / 2 : activeMap.width / 2;
-        var targetY = primaryPlayer ? primaryPlayer.y + primaryPlayer.height / 2 : activeMap.height / 2;
+        if (primaryPlayer) {
+          return { x: primaryPlayer.x + primaryPlayer.width / 2, y: primaryPlayer.y + primaryPlayer.height / 2 };
+        }
+        return { x: activeMap.width / 2, y: activeMap.height / 2 };
+      }
+
+      function updateCamera() {
+        var mode = activeMap.cameraMode || 'follow-main';
+        var target = getMainCenter();
+        var targetX = target.x;
+        var targetY = target.y;
+
+        if (mode === 'static') {
+          targetX = typeof activeMap.cameraFocusX === 'number' ? Math.max(0, Math.min(activeMap.width, activeMap.cameraFocusX)) : activeMap.width / 2;
+          targetY = typeof activeMap.cameraFocusY === 'number' ? Math.max(0, Math.min(activeMap.height, activeMap.cameraFocusY)) : activeMap.height / 2;
+        } else if (mode === 'drag' && dragCamCenter) {
+          targetX = dragCamCenter.x;
+          targetY = dragCamCenter.y;
+        }
+
         var targetScreenX = targetX * currentScale;
         var targetScreenY = targetY * currentScale;
         var mapOffsetX = viewW / 2 - targetScreenX;
@@ -515,19 +1016,59 @@ export function generateStandaloneHtml(
         } else {
           mapOffsetY = (viewH - activeMap.height * currentScale) / 2;
         }
+        clampedCenterX = (viewW / 2 - mapOffsetX) / currentScale;
+        clampedCenterY = (viewH / 2 - mapOffsetY) / currentScale;
         worldEl.style.transform = 'translate3d(' + Math.round(mapOffsetX) + 'px,' + Math.round(mapOffsetY) + 'px,0) scale(' + currentScale + ')';
       }
+
+      wrapEl.addEventListener('pointerdown', function (ev) {
+        if ((activeMap.cameraMode || 'follow-main') !== 'drag' || ev.button !== 0) return;
+        wrapEl.setPointerCapture(ev.pointerId);
+        dragState = {
+          pointerId: ev.pointerId,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          centerX: clampedCenterX,
+          centerY: clampedCenterY
+        };
+      });
+
+      wrapEl.addEventListener('pointermove', function (ev) {
+        if (!dragState || dragState.pointerId !== ev.pointerId) return;
+        var dx = ev.clientX - dragState.startX;
+        var dy = ev.clientY - dragState.startY;
+        var minX = activeMap.width * currentScale > viewW ? viewW / (2 * currentScale) : activeMap.width / 2;
+        var maxX = activeMap.width * currentScale > viewW ? activeMap.width - viewW / (2 * currentScale) : activeMap.width / 2;
+        var minY = activeMap.height * currentScale > viewH ? viewH / (2 * currentScale) : activeMap.height / 2;
+        var maxY = activeMap.height * currentScale > viewH ? activeMap.height - viewH / (2 * currentScale) : activeMap.height / 2;
+        dragCamCenter = {
+          x: Math.max(minX, Math.min(maxX, dragState.centerX - dx / currentScale)),
+          y: Math.max(minY, Math.min(maxY, dragState.centerY - dy / currentScale))
+        };
+        updateCamera();
+      });
+
+      function endStageDrag(ev) {
+        if (dragState && dragState.pointerId === ev.pointerId) dragState = null;
+      }
+      wrapEl.addEventListener('pointerup', endStageDrag);
+      wrapEl.addEventListener('pointercancel', endStageDrag);
 
       function layoutStage() {
         var w = appEl.clientWidth || window.innerWidth;
         var h = appEl.clientHeight || window.innerHeight;
-        var zoom = typeof activeMap.cameraZoom === 'number' && activeMap.cameraZoom > 0 ? activeMap.cameraZoom : 1.0;
-        var baseScale = Math.max(0.2, Math.min((w - 16) / Math.max(1, activeMap.width), (h - 16) / Math.max(1, activeMap.height)));
+        var zoom = typeof activeMap.cameraZoom === 'number' && activeMap.cameraZoom > 0 ? Math.max(0.25, Math.min(8.0, activeMap.cameraZoom)) : 1.0;
+        var refW = Math.min(activeMap.width, 640);
+        var refH = Math.min(activeMap.height, 480);
+        var baseScale = Math.max(0.2, Math.min((w - 16) / Math.max(1, refW), (h - 16) / Math.max(1, refH)));
         currentScale = baseScale * zoom;
-        viewW = Math.min(Math.max(100, w - 16), activeMap.width * currentScale);
-        viewH = Math.min(Math.max(100, h - 16), activeMap.height * currentScale);
+        viewW = Math.max(120, w);
+        viewH = Math.max(120, h);
+        appEl.style.backgroundColor = activeMap.backgroundColor || '#0A0B0D';
         wrapEl.style.width = Math.round(viewW) + 'px';
         wrapEl.style.height = Math.round(viewH) + 'px';
+        wrapEl.style.border = 'none';
+        wrapEl.style.cursor = (activeMap.cameraMode || 'follow-main') === 'drag' ? 'grab' : 'default';
         updateCamera();
         renderHud();
       }
@@ -552,14 +1093,65 @@ export function generateStandaloneHtml(
         var uiScale = Math.max(0.65, Math.min(1, Math.min(stageW / 520, stageH / 360)));
 
         layout.elements.forEach(function (el) {
-          var node = document.createElement(el.type === 'move-button' || el.type === 'jump-button' ? 'button' : 'div');
+          var isInteractiveNode =
+            el.type === 'move-button' || el.type === 'jump-button' || el.type === 'button';
+          var node = document.createElement(isInteractiveNode ? 'button' : 'div');
           node.className = 'ui-el';
           node.style.left = el.x + '%';
           node.style.top = el.y + '%';
           node.style.width = Math.round(el.width * uiScale) + 'px';
           node.style.height = Math.round(el.height * uiScale) + 'px';
 
+          if (el.type === 'button') {
+            uiState[el.id] = uiState[el.id] || { pressed: false, touched: false, tapCount: 0 };
+            node.className += ' ui-action-btn';
+            node.style.opacity = String(el.opacity);
+            var btnSrc = el.spriteAssetId && GAME.uiSprites && GAME.uiSprites[el.spriteAssetId];
+            if (btnSrc) {
+              node.style.background = 'transparent';
+              node.style.border = 'none';
+              var bImg = document.createElement('img');
+              bImg.src = btnSrc;
+              bImg.style.width = '100%';
+              bImg.style.height = '100%';
+              bImg.style.objectFit = 'contain';
+              bImg.style.pointerEvents = 'none';
+              if (GAME.textureFilter === 'nearest') bImg.className = 'pixelated';
+              node.appendChild(bImg);
+            } else {
+              node.style.background = el.backgroundColor || '#2563EB';
+              node.style.border = '2px solid rgba(255,255,255,0.6)';
+              node.style.color = '#FFFFFF';
+              node.style.fontWeight = '600';
+              node.style.fontSize = '12px';
+              node.textContent = el.label || el.name || '';
+            }
+            node.addEventListener('pointerdown', function (ev) {
+              ev.stopPropagation();
+              node.setPointerCapture(ev.pointerId);
+              uiState[el.id].pressed = true;
+              uiState[el.id].touched = true;
+              uiState[el.id].tapCount += 1;
+              node.classList.add('ui-touch-active');
+            });
+            function releaseActionBtn(ev) {
+              ev.stopPropagation();
+              uiState[el.id].pressed = false;
+              uiState[el.id].touched = false;
+              node.classList.remove('ui-touch-active');
+            }
+            node.addEventListener('pointerup', releaseActionBtn);
+            node.addEventListener('pointercancel', releaseActionBtn);
+            hudEl.appendChild(node);
+            return;
+          }
+
           if (el.type === 'decoration') {
+            var isTouchDeco = Boolean(el.detectTouch);
+            if (isTouchDeco) {
+              uiState[el.id] = uiState[el.id] || { pressed: false, touched: false, tapCount: 0 };
+              node.className += ' ui-touch-deco';
+            }
             node.style.opacity = String(el.opacity);
             var src = el.spriteAssetId && GAME.uiSprites && GAME.uiSprites[el.spriteAssetId];
             if (src) {
@@ -568,17 +1160,36 @@ export function generateStandaloneHtml(
               img.style.width = '100%';
               img.style.height = '100%';
               img.style.objectFit = 'contain';
+              img.style.pointerEvents = 'none';
               if (GAME.textureFilter === 'nearest') img.className = 'pixelated';
               node.appendChild(img);
             } else {
               node.style.background = el.backgroundColor || '#1E2028';
-              node.style.border = '1px solid #4B5563';
+              node.style.border = isTouchDeco ? '1px solid rgba(96,165,250,0.75)' : '1px solid #4B5563';
               node.style.borderRadius = '4px';
               node.style.display = 'flex';
               node.style.alignItems = 'center';
               node.style.justifyContent = 'center';
               node.style.fontSize = '12px';
               node.textContent = el.label || el.name || '';
+            }
+            if (isTouchDeco) {
+              node.addEventListener('pointerdown', function (ev) {
+                ev.stopPropagation();
+                node.setPointerCapture(ev.pointerId);
+                uiState[el.id].pressed = true;
+                uiState[el.id].touched = true;
+                uiState[el.id].tapCount += 1;
+                node.classList.add('ui-touch-active');
+              });
+              function releaseTouchDeco(ev) {
+                ev.stopPropagation();
+                uiState[el.id].pressed = false;
+                uiState[el.id].touched = false;
+                node.classList.remove('ui-touch-active');
+              }
+              node.addEventListener('pointerup', releaseTouchDeco);
+              node.addEventListener('pointercancel', releaseTouchDeco);
             }
             hudEl.appendChild(node);
             return;
@@ -685,6 +1296,7 @@ export function generateStandaloneHtml(
       function tick(now) {
         var dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
+        animElapsed += dt;
         var pc = GAME.pcControls || { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', jump: 'Space', alsoUseArrowKeys: true };
 
         var btnL = false, btnR = false, btnU = false, btnD = false;
@@ -709,6 +1321,8 @@ export function generateStandaloneHtml(
         var firstPlayer = actors.find(function (a) { return a.config.controlMode === 'player'; });
 
         actors.forEach(function (actor) {
+          var startX = actor.x;
+          var startY = actor.y;
           var speed = actor.config.moveSpeed || 160;
           if (actor.config.controlMode === 'player') {
             if (actor.config.perspective === 'platformer') {
@@ -718,26 +1332,15 @@ export function generateStandaloneHtml(
                 actor.grounded = false;
               }
               actor.vy = Math.min(1600, actor.vy + (actor.config.gravity ?? 900) * dt);
-              actor.x += actor.vx * dt;
-              for (var i = 0; i < solids.length; i++) {
-                if (overlaps(actor, solids[i])) {
-                  if (actor.vx > 0) actor.x = solids[i].x - actor.width;
-                  else if (actor.vx < 0) actor.x = solids[i].x + solids[i].width;
-                }
-              }
-              actor.x = Math.max(0, Math.min(activeMap.width - actor.width, actor.x));
-              actor.y += actor.vy * dt;
+              moveActorX(actor, actor.vx * dt, activeMap.width);
+              var hitY = moveActorY(actor, actor.vy * dt, activeMap.height);
               actor.grounded = false;
-              for (var j = 0; j < solids.length; j++) {
-                if (overlaps(actor, solids[j])) {
-                  if (actor.vy > 0) {
-                    actor.y = solids[j].y - actor.height;
-                    actor.vy = 0;
-                    actor.grounded = true;
-                  } else if (actor.vy < 0) {
-                    actor.y = solids[j].y + solids[j].height;
-                    actor.vy = 0;
-                  }
+              if (hitY) {
+                if (actor.vy > 0) {
+                  actor.vy = 0;
+                  actor.grounded = true;
+                } else if (actor.vy < 0) {
+                  actor.vy = 0;
                 }
               }
               if (actor.y >= activeMap.height - actor.height) {
@@ -745,9 +1348,9 @@ export function generateStandaloneHtml(
                 actor.vy = 0;
                 actor.grounded = true;
               }
-              if (actor.y < 0) {
+              if (actor.y <= 0 && actor.vy < 0) {
                 actor.y = 0;
-                if (actor.vy < 0) actor.vy = 0;
+                actor.vy = 0;
               }
             } else {
               var dx = inX, dy = inY;
@@ -756,33 +1359,25 @@ export function generateStandaloneHtml(
               }
               var mag = Math.hypot(dx, dy);
               if (mag > 1) { dx /= mag; dy /= mag; }
-              actor.x += dx * speed * dt;
-              for (var s1 = 0; s1 < solids.length; s1++) {
-                if (overlaps(actor, solids[s1])) {
-                  if (dx > 0) actor.x = solids[s1].x - actor.width;
-                  else if (dx < 0) actor.x = solids[s1].x + solids[s1].width;
-                }
-              }
-              actor.x = Math.max(0, Math.min(activeMap.width - actor.width, actor.x));
-              actor.y += dy * speed * dt;
-              for (var s2 = 0; s2 < solids.length; s2++) {
-                if (overlaps(actor, solids[s2])) {
-                  if (dy > 0) actor.y = solids[s2].y - actor.height;
-                  else if (dy < 0) actor.y = solids[s2].y + solids[s2].height;
-                }
-              }
-              actor.y = Math.max(0, Math.min(activeMap.height - actor.height, actor.y));
+              moveActorX(actor, dx * speed * dt, activeMap.width);
+              moveActorY(actor, dy * speed * dt, activeMap.height);
             }
           } else {
             var pat = actor.config.movementPattern;
             if (pat === 'patrol-horizontal') {
-              actor.x += actor.patrolDir * speed * 0.65 * dt;
-              if (actor.x <= 0) { actor.x = 0; actor.patrolDir = 1; }
-              else if (actor.x >= activeMap.width - actor.width) { actor.x = activeMap.width - actor.width; actor.patrolDir = -1; }
+              var prevX = actor.x;
+              var stepX = actor.patrolDir * speed * 0.65 * dt;
+              moveActorX(actor, stepX, activeMap.width);
+              if (actor.x <= 0 || actor.x >= activeMap.width - actor.width || Math.abs(actor.x - prevX) < Math.abs(stepX) * 0.4) {
+                actor.patrolDir = actor.patrolDir === 1 ? -1 : 1;
+              }
             } else if (pat === 'patrol-vertical') {
-              actor.y += actor.patrolDir * speed * 0.65 * dt;
-              if (actor.y <= 0) { actor.y = 0; actor.patrolDir = 1; }
-              else if (actor.y >= activeMap.height - actor.height) { actor.y = activeMap.height - actor.height; actor.patrolDir = -1; }
+              var prevY = actor.y;
+              var stepY = actor.patrolDir * speed * 0.65 * dt;
+              var patHitY = moveActorY(actor, stepY, activeMap.height);
+              if (patHitY || actor.y <= 0 || actor.y >= activeMap.height - actor.height || Math.abs(actor.y - prevY) < Math.abs(stepY) * 0.4) {
+                actor.patrolDir = actor.patrolDir === 1 ? -1 : 1;
+              }
             } else if (pat === 'wander') {
               actor.wanderTimer -= dt;
               if (actor.wanderTimer <= 0) {
@@ -791,34 +1386,72 @@ export function generateStandaloneHtml(
                 actor.wanderVx = Math.cos(ang) * speed * 0.5;
                 actor.wanderVy = actor.config.perspective === 'platformer' ? 0 : Math.sin(ang) * speed * 0.5;
               }
-              actor.x = Math.max(0, Math.min(activeMap.width - actor.width, actor.x + actor.wanderVx * dt));
-              actor.y = Math.max(0, Math.min(activeMap.height - actor.height, actor.y + actor.wanderVy * dt));
+              moveActorX(actor, actor.wanderVx * dt, activeMap.width);
+              moveActorY(actor, actor.wanderVy * dt, activeMap.height);
             } else if (pat === 'follow-player' && firstPlayer && firstPlayer.id !== actor.id) {
               var fx = firstPlayer.x - actor.x;
               var fy = actor.config.perspective === 'platformer' ? 0 : firstPlayer.y - actor.y;
               var fd = Math.hypot(fx, fy);
               if (fd > 4) {
-                actor.x = Math.max(0, Math.min(activeMap.width - actor.width, actor.x + (fx / fd) * speed * 0.55 * dt));
-                actor.y = Math.max(0, Math.min(activeMap.height - actor.height, actor.y + (fy / fd) * speed * 0.55 * dt));
+                moveActorX(actor, (fx / fd) * speed * 0.55 * dt, activeMap.width);
+                moveActorY(actor, (fy / fd) * speed * 0.55 * dt, activeMap.height);
               }
             }
             if (actor.config.perspective === 'platformer' && pat !== 'patrol-vertical') {
               actor.vy = Math.min(1600, actor.vy + (actor.config.gravity ?? 900) * dt);
-              actor.y += actor.vy * dt;
-              for (var s3 = 0; s3 < solids.length; s3++) {
-                if (overlaps(actor, solids[s3]) && actor.vy > 0) {
-                  actor.y = solids[s3].y - actor.height;
-                  actor.vy = 0;
-                }
+              var gravHitY = moveActorY(actor, actor.vy * dt, activeMap.height);
+              if (gravHitY && actor.vy > 0) {
+                actor.vy = 0;
+                actor.grounded = true;
+              } else {
+                actor.grounded = false;
               }
               if (actor.y >= activeMap.height - actor.height) {
                 actor.y = activeMap.height - actor.height;
                 actor.vy = 0;
+                actor.grounded = true;
               }
             }
           }
 
+          if (actor.imgEl && actor.animations) {
+            var movedHoriz = Math.abs(actor.x - startX) > 0.05 || (actor.config.controlMode === 'player' && Math.abs(actor.vx) > 5);
+            var movedVert = Math.abs(actor.y - startY) > 0.05;
+            var nextState = 'idle';
+            if (actor.config.perspective === 'platformer') {
+              if (!actor.grounded) {
+                nextState = actor.vy < -5 ? 'jump' : 'fall';
+              } else if (movedHoriz) {
+                nextState = 'move';
+              } else {
+                nextState = 'idle';
+              }
+            } else if (movedHoriz || movedVert) {
+              nextState = 'move';
+            }
+            if (nextState !== actor.animState) {
+              actor.animState = nextState;
+              actor.stateTimer = 0;
+            } else {
+              actor.stateTimer += dt;
+            }
+            var chosenClip = pickCharacterClip(actor.animations, actor.animState);
+            var frameSrc = resolveClipFrameUrl(chosenClip, actor.stateTimer) || actor.baseSpriteUrl;
+            if (frameSrc && frameSrc !== actor.lastSpriteUrl) {
+              actor.imgEl.src = frameSrc;
+              actor.lastSpriteUrl = frameSrc;
+            }
+          }
+
           actor.el.style.transform = 'translate3d(' + actor.x + 'px,' + actor.y + 'px,0)';
+        });
+
+        animatedStatics.forEach(function (st) {
+          var decoUrl = resolveClipFrameUrl(st.clip, animElapsed) || st.baseSpriteUrl;
+          if (decoUrl && decoUrl !== st.lastUrl) {
+            st.imgEl.src = decoUrl;
+            st.lastUrl = decoUrl;
+          }
         });
 
         updateCamera();
@@ -854,6 +1487,26 @@ Platform: ${BUILDA_SITE_URL}
 `;
 }
 
+export function generateBuildaManifest(
+  project: GameProject,
+  orientation: BuildaOrientation = 'responsive'
+) {
+  const slug = slugifyFilename(project.name);
+  return {
+    $schema: 'https://ai.builda.game/agent/manifest.schema.json',
+    name: slug,
+    displayName: project.name.trim() || 'Forja Game',
+    version: '1.0.0',
+    description: project.description?.trim() || `2D game built with Forja.`,
+    engine: 'h5',
+    category: 'sandBox',
+    orientation: orientation === 'portrait' ? 'portrait' : 'landscape',
+    minChromeMajor: 81,
+    minIOSMajor: 15,
+    languages: ['en', 'es'],
+  };
+}
+
 export function downloadBuildaZipBundle(
   project: GameProject,
   universalAssets: UniversalAsset[],
@@ -862,11 +1515,13 @@ export function downloadBuildaZipBundle(
   const slug = slugifyFilename(project.name);
   const html = generateStandaloneHtml(project, universalAssets, orientation);
   const payload = serializeProjectForRuntime(project, universalAssets, orientation);
+  const manifest = generateBuildaManifest(project, orientation);
   const setupMd = generateBuildaSetupMarkdown(project);
 
   const zipBlob = createZipBlob([
     { name: 'index.html', content: html },
     { name: 'forja-project.json', content: JSON.stringify(payload, null, 2) },
+    { name: 'builda.publish.json', content: JSON.stringify(manifest, null, 2) },
     { name: 'BUILDA_SETUP.md', content: setupMd },
   ]);
 

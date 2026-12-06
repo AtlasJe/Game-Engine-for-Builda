@@ -21,6 +21,10 @@ execSync('python3 scripts/zip-dist.py dist builda-web.zip', {
 
 console.log('[3/4] Running Builda bundle-check...');
 try {
+  const buildaBin = path.join(ROOT_DIR, '.builda-agent', 'builda');
+  if (process.platform !== 'win32' && fs.existsSync(buildaBin)) {
+    fs.chmodSync(buildaBin, 0o755);
+  }
   execSync('./.builda-agent/builda bundle-check builda-web.zip', {
     stdio: 'inherit',
     cwd: ROOT_DIR,

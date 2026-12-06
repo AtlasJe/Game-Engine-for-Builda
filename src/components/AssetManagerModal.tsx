@@ -21,7 +21,8 @@ import {
 } from '../utils/objects';
 import { CanvasSizeModal } from './CanvasSizeModal';
 import { DrawingEditor } from './DrawingEditor';
-import { ObjectAssetModal, ObjectTypeGlyph } from './ObjectAssetModal';
+import { ObjectMapEditor } from './ObjectMapEditor';
+import { ObjectTypeGlyph } from './ObjectTypeGlyph';
 
 type AssetManagerTab = 'image' | 'audio' | ObjectAssetType;
 
@@ -832,7 +833,7 @@ export function AssetManagerModal({
         }}
       />
 
-      <ObjectAssetModal
+      <ObjectMapEditor
         isOpen={objectModalState.open}
         initialType={objectModalState.initialType}
         editingObject={objectModalState.editingObject}

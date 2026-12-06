@@ -5,7 +5,8 @@
   "description": "2D browser-based game engine with map grid editor, sprite drawing studio, game UI builder, live playtest runtime, and builda.game export.",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts",
+    "start": "NODE_ENV=production node server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "package:builda": "node scripts/package-builda.js",

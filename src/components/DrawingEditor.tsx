@@ -86,9 +86,16 @@ interface HistorySnapshot {
   }[];
 }
 
+export interface OnionSkinLayer {
+  dataUrl: string;
+  role: 'prev' | 'next';
+  opacity: number;
+}
+
 interface DrawingEditorProps {
   initialConfig: CanvasConfig;
   editingAsset?: UniversalAsset | null;
+  onionSkinLayers?: OnionSkinLayer[];
   onClose: () => void;
   onSave: (payload: {
     id?: string;
@@ -313,6 +320,7 @@ function floodFillCanvas(
 export function DrawingEditor({
   initialConfig,
   editingAsset,
+  onionSkinLayers,
   onClose,
   onSave,
 }: DrawingEditorProps) {
@@ -1537,6 +1545,27 @@ export function DrawingEditor({
             </defs>
             <rect width="100%" height="100%" fill="url(#editor-checker)" />
           </svg>
+
+          {onionSkinLayers &&
+            onionSkinLayers.map((layer, idx) => (
+              <img
+                key={`onion-${layer.role}-${idx}`}
+                src={layer.dataUrl}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                style={{
+                  opacity: layer.opacity,
+                  filter:
+                    layer.role === 'prev'
+                      ? 'sepia(0.85) hue-rotate(170deg) saturate(2.4)'
+                      : 'sepia(0.85) hue-rotate(85deg) saturate(2.1)',
+                }}
+                className={`absolute inset-0 w-full h-full object-contain pointer-events-none z-[5] ${
+                  config.type === 'pixel' ? '[image-rendering:pixelated]' : ''
+                }`}
+              />
+            ))}
 
           <canvas
             ref={displayCanvasRef}
