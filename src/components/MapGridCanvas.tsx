@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardPaste,
   Copy,
   Crosshair,
   Database,
@@ -26,6 +27,7 @@ import {
   Magnet,
   MousePointer2,
   Move,
+  PaintBucket,
   Palette,
   Pencil,
   Play,
@@ -92,7 +94,7 @@ import { ObjectTypeGlyph } from './ObjectTypeGlyph';
 import { type InspectorTab, PlacementInspectorPanel } from './PlacementInspectorPanel';
 import { UnsavedChangesModal } from './UnsavedChangesModal';
 
-type MapTool = 'select' | 'place' | 'erase' | 'pan' | 'anchor-main-actor' | 'pick-camera-center';
+type MapTool = 'select' | 'place' | 'fill' | 'erase' | 'pan' | 'anchor-main-actor' | 'pick-camera-center';
 type ResizeHandleDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 interface MapHistoryEntry {
@@ -328,7 +330,39 @@ export function MapGridCanvas({
   const [layerSearch, setLayerSearch] = useState('');
   const [layerItemsMode, setLayerItemsMode] = useState<'items' | 'all'>('items');
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
-  const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null);
+  const [selectedPlacementIds, setSelectedPlacementIds] = useState<string[]>([]);
+  const selectedPlacementId = selectedPlacementIds[0] ?? null;
+
+  const setSelectedPlacementId = useCallback(
+    (idOrUpdater: string | null | ((prev: string | null) => string | null)) => {
+      if (typeof idOrUpdater === 'function') {
+        setSelectedPlacementIds((prevList) => {
+          const nextId = idOrUpdater(prevList[0] ?? null);
+          return nextId ? [nextId] : [];
+        });
+      } else {
+        setSelectedPlacementIds(idOrUpdater ? [idOrUpdater] : []);
+      }
+    },
+    []
+  );
+
+  const [marqueeBox, setMarqueeBox] = useState<{
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
+
+  const [fillRectPreview, setFillRectPreview] = useState<{
+    minCol: number;
+    maxCol: number;
+    minRow: number;
+    maxRow: number;
+  } | null>(null);
+
+  const clipboardPlacementsRef = useRef<MapPlacement[]>([]);
+  const [clipboardCount, setClipboardCount] = useState(0);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
     () => map.layers[0]?.id ?? 'layer-1'
@@ -380,7 +414,7 @@ export function MapGridCanvas({
     anchorWorldY: number;
   } | null>(null);
   const interactionRef = useRef<{
-    mode: 'none' | 'pan' | 'place' | 'erase' | 'drag-placement' | 'resize-placement' | 'pinch';
+    mode: 'none' | 'pan' | 'place' | 'fill' | 'erase' | 'marquee' | 'drag-placement' | 'resize-placement' | 'pinch';
     startClientX: number;
     startClientY: number;
     startPanX: number;
@@ -388,10 +422,13 @@ export function MapGridCanvas({
     lastCellKey?: string;
     lastPlaceX?: number;
     lastPlaceY?: number;
+    fillStartCol?: number;
+    fillStartRow?: number;
     dragPlacementId?: string;
     dragIsBlock?: boolean;
     dragStartWorldX?: number;
     dragStartWorldY?: number;
+    dragPlacementsOrig?: Map<string, { x: number; y: number }>;
     placementOrigX?: number;
     placementOrigY?: number;
     placementOrigW?: number;
@@ -581,6 +618,11 @@ export function MapGridCanvas({
   const activeLayer = map.layers.find((l) => l.id === activeLayerId) ?? map.layers[0] ?? null;
   const selectedPlacement =
     map.placements.find((p) => p.id === selectedPlacementId) ?? null;
+  const selectedPlacements = useMemo(() => {
+    if (selectedPlacementIds.length === 0) return [];
+    const ids = new Set(selectedPlacementIds);
+    return map.placements.filter((p) => ids.has(p.id));
+  }, [map.placements, selectedPlacementIds]);
 
   const selectActiveLayer = useCallback(
     (nextLayerId: string, expand = true) => {
@@ -684,7 +726,7 @@ export function MapGridCanvas({
         return;
       }
       const nextPlacements = map.placements.filter((p) => p.id !== placementId);
-      setSelectedPlacementId((prev) => (prev === placementId ? null : prev));
+      setSelectedPlacementIds((prev) => prev.filter((id) => id !== placementId));
       onUpdateMapData(map.id, {
         placements: nextPlacements,
         ...(map.mainActorPlacementId === placementId
@@ -1074,51 +1116,184 @@ export function MapGridCanvas({
     [pan.x, pan.y, zoom]
   );
 
-  const handleDuplicateSelectedPlacement = useCallback(() => {
-    if (!selectedPlacement) return;
-    const copy: MapPlacement = {
-      ...selectedPlacement,
+  const handleDuplicateSelectedPlacements = useCallback(() => {
+    if (selectedPlacementIds.length === 0) return;
+    const targetPlacements = map.placements.filter((p) =>
+      selectedPlacementIds.includes(p.id)
+    );
+    if (targetPlacements.length === 0) return;
+
+    const hasLocked = targetPlacements.some((p) => {
+      const layer = map.layers.find((l) => l.id === p.layerId);
+      return layer?.locked;
+    });
+    if (hasLocked) {
+      triggerLockedNotice('Capa bloqueada');
+      return;
+    }
+
+    const newClones: MapPlacement[] = targetPlacements.map((p) => ({
+      ...p,
       id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      x: selectedPlacement.x + gridSize,
-      y: selectedPlacement.y,
-      override: selectedPlacement.override
+      x: p.x + gridSize,
+      y: p.y,
+      override: p.override
         ? {
-            ...selectedPlacement.override,
-            childObjects: selectedPlacement.override.childObjects
-              ? normalizeChildObjects(selectedPlacement.override.childObjects)
+            ...p.override,
+            childObjects: p.override.childObjects
+              ? normalizeChildObjects(p.override.childObjects)
               : undefined,
-            components: selectedPlacement.override.components
-              ? normalizeComponents(selectedPlacement.override.components)
+            components: p.override.components
+              ? normalizeComponents(p.override.components)
               : undefined,
-            characterConfig: selectedPlacement.override.characterConfig
-              ? { ...selectedPlacement.override.characterConfig }
+            characterConfig: p.override.characterConfig
+              ? { ...p.override.characterConfig }
               : undefined,
-            collisionBox: selectedPlacement.override.collisionBox
-              ? { ...selectedPlacement.override.collisionBox }
+            collisionBox: p.override.collisionBox
+              ? { ...p.override.collisionBox }
               : undefined,
-            hitboxes: selectedPlacement.override.hitboxes
-              ? selectedPlacement.override.hitboxes.map((h) => ({ ...h }))
+            hitboxes: p.override.hitboxes
+              ? p.override.hitboxes.map((h) => ({ ...h }))
               : undefined,
-            scripts: selectedPlacement.override.scripts
-              ? normalizeObjectScripts(selectedPlacement.override.scripts)
+            scripts: p.override.scripts
+              ? normalizeObjectScripts(p.override.scripts)
               : undefined,
-            localAttributes: selectedPlacement.override.localAttributes
-              ? normalizeLocalAttributes(selectedPlacement.override.localAttributes)
+            localAttributes: p.override.localAttributes
+              ? normalizeLocalAttributes(p.override.localAttributes)
               : undefined,
-            animations: selectedPlacement.override.animations
+            animations: p.override.animations
               ? normalizeObjectAnimations(
-                  selectedPlacement.override.animations,
-                  selectedPlacement.override.objectType ?? 'decoration'
+                  p.override.animations,
+                  p.override.objectType ?? 'decoration'
                 )
               : undefined,
           }
         : undefined,
-    };
-    const nextPlacements = [...map.placements, copy];
-    setSelectedPlacementId(copy.id);
+    }));
+
+    const nextPlacements = [...map.placements, ...newClones];
+    setSelectedPlacementIds(newClones.map((c) => c.id));
     onUpdateMapData(map.id, { placements: nextPlacements });
     recordHistory(map.layers, nextPlacements);
-  }, [gridSize, map.id, map.layers, map.placements, onUpdateMapData, recordHistory, selectedPlacement]);
+  }, [
+    gridSize,
+    map.id,
+    map.layers,
+    map.placements,
+    onUpdateMapData,
+    recordHistory,
+    selectedPlacementIds,
+    triggerLockedNotice,
+  ]);
+  const handleDuplicateSelectedPlacement = handleDuplicateSelectedPlacements;
+
+  const handleCopySelectedPlacements = useCallback(() => {
+    if (selectedPlacementIds.length === 0) return;
+    const toCopy = map.placements.filter((p) =>
+      selectedPlacementIds.includes(p.id)
+    );
+    if (toCopy.length === 0) return;
+    clipboardPlacementsRef.current = JSON.parse(JSON.stringify(toCopy));
+    setClipboardCount(toCopy.length);
+  }, [map.placements, selectedPlacementIds]);
+
+  const handlePastePlacements = useCallback(() => {
+    const src = clipboardPlacementsRef.current;
+    if (!src || src.length === 0) return;
+    if (activeLayer?.locked) {
+      triggerLockedNotice(activeLayer.name);
+      return;
+    }
+    const pasted: MapPlacement[] = src.map((p) => ({
+      ...p,
+      id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      layerId: activeLayerId,
+      x: p.x + gridSize,
+      y: p.y + gridSize,
+    }));
+    const nextPlacements = [...map.placements, ...pasted];
+    setSelectedPlacementIds(pasted.map((p) => p.id));
+    onUpdateMapData(map.id, { placements: nextPlacements });
+    recordHistory(map.layers, nextPlacements);
+  }, [
+    activeLayer,
+    activeLayerId,
+    gridSize,
+    map.id,
+    map.layers,
+    map.placements,
+    onUpdateMapData,
+    recordHistory,
+    triggerLockedNotice,
+  ]);
+
+  const handleDeleteSelectedPlacements = useCallback(() => {
+    if (selectedPlacementIds.length === 0) return;
+    const idsSet = new Set(selectedPlacementIds);
+    const hasLocked = map.placements.some((p) => {
+      if (!idsSet.has(p.id)) return false;
+      const layer = map.layers.find((l) => l.id === p.layerId);
+      return layer?.locked;
+    });
+    if (hasLocked) {
+      triggerLockedNotice('Capa bloqueada');
+      return;
+    }
+    const nextPlacements = map.placements.filter((p) => !idsSet.has(p.id));
+    const mainRemoved =
+      Boolean(map.mainActorPlacementId) && idsSet.has(map.mainActorPlacementId!);
+    setSelectedPlacementIds([]);
+    onUpdateMapData(map.id, {
+      placements: nextPlacements,
+      ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+    });
+    recordHistory(map.layers, nextPlacements);
+  }, [
+    map.id,
+    map.layers,
+    map.mainActorPlacementId,
+    map.placements,
+    onUpdateMapData,
+    recordHistory,
+    selectedPlacementIds,
+    triggerLockedNotice,
+  ]);
+
+  const handleMoveSelectedToLayer = useCallback(
+    (targetLayerId: string) => {
+      if (selectedPlacementIds.length === 0) return;
+      const idsSet = new Set(selectedPlacementIds);
+      const nextPlacements = map.placements.map((p) =>
+        idsSet.has(p.id) ? { ...p, layerId: targetLayerId } : p
+      );
+      onUpdateMapData(map.id, { placements: nextPlacements });
+      recordHistory(map.layers, nextPlacements);
+    },
+    [map.id, map.layers, map.placements, onUpdateMapData, recordHistory, selectedPlacementIds]
+  );
+
+  const handleSnapSelectedToGrid = useCallback(() => {
+    if (selectedPlacementIds.length === 0) return;
+    const idsSet = new Set(selectedPlacementIds);
+    const nextPlacements = map.placements.map((p) => {
+      if (!idsSet.has(p.id)) return p;
+      return {
+        ...p,
+        x: Math.round(p.x / gridSize) * gridSize,
+        y: Math.round(p.y / gridSize) * gridSize,
+      };
+    });
+    onUpdateMapData(map.id, { placements: nextPlacements });
+    recordHistory(map.layers, nextPlacements);
+  }, [
+    gridSize,
+    map.id,
+    map.layers,
+    map.placements,
+    onUpdateMapData,
+    recordHistory,
+    selectedPlacementIds,
+  ]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1185,15 +1360,34 @@ export function MapGridCanvas({
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && lower === 'd' && selectedPlacementId) {
+      if ((e.metaKey || e.ctrlKey) && lower === 'a') {
         e.preventDefault();
-        handleDuplicateSelectedPlacement();
+        const layerPlacements = map.placements.filter((p) => p.layerId === activeLayerId);
+        setSelectedPlacementIds(layerPlacements.map((p) => p.id));
         return;
       }
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPlacementId) {
+      if ((e.metaKey || e.ctrlKey) && lower === 'c' && selectedPlacementIds.length > 0) {
         e.preventDefault();
-        deletePlacementById(selectedPlacementId);
+        handleCopySelectedPlacements();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && lower === 'v' && clipboardCount > 0) {
+        e.preventDefault();
+        handlePastePlacements();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && lower === 'd' && selectedPlacementIds.length > 0) {
+        e.preventDefault();
+        handleDuplicateSelectedPlacements();
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPlacementIds.length > 0) {
+        e.preventDefault();
+        handleDeleteSelectedPlacements();
         return;
       }
 
@@ -1208,6 +1402,14 @@ export function MapGridCanvas({
             if (first) setSelectedObjectId(first.id);
           }
           setTool('place');
+          return;
+        }
+        if (lower === 'r') {
+          if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
+            const first = universalAssets.find((a) => a.kind === 'object');
+            if (first) setSelectedObjectId(first.id);
+          }
+          setTool('fill');
           return;
         }
         if (lower === 'e') {
@@ -1253,23 +1455,28 @@ export function MapGridCanvas({
         const dirX = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
         const dirY = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
 
-        if (selectedPlacement) {
-          const targetLayer = map.layers.find((l) => l.id === selectedPlacement.layerId);
-          if (targetLayer?.locked) {
-            triggerLockedNotice(targetLayer.name);
+        if (selectedPlacementIds.length > 0) {
+          const idsSet = new Set(selectedPlacementIds);
+          const hasLocked = map.placements.some((p) => {
+            if (!idsSet.has(p.id)) return false;
+            const targetLayer = map.layers.find((l) => l.id === p.layerId);
+            return targetLayer?.locked;
+          });
+          if (hasLocked) {
+            triggerLockedNotice('Capa bloqueada');
             return;
           }
-          const selResolved = resolvePlacementProps(selectedPlacement, objectsById, universalAssets);
-          const selIsBlock = selResolved.objectType === 'block';
-          const useSnap = selIsBlock || (snapToGrid && !e.shiftKey);
+
+          const useSnap = snapToGrid && !e.shiftKey;
           const step = useSnap ? gridSize : e.shiftKey ? 1 : 4;
-          const rawX = selectedPlacement.x + dirX * step;
-          const rawY = selectedPlacement.y + dirY * step;
-          const nextX = useSnap ? Math.round(rawX / gridSize) * gridSize : rawX;
-          const nextY = useSnap ? Math.round(rawY / gridSize) * gridSize : rawY;
-          const nextPlacements = map.placements.map((p) =>
-            p.id === selectedPlacement.id ? { ...p, x: nextX, y: nextY } : p
-          );
+          const nextPlacements = map.placements.map((p) => {
+            if (!idsSet.has(p.id)) return p;
+            const rawX = p.x + dirX * step;
+            const rawY = p.y + dirY * step;
+            const nextX = useSnap ? Math.round(rawX / gridSize) * gridSize : rawX;
+            const nextY = useSnap ? Math.round(rawY / gridSize) * gridSize : rawY;
+            return { ...p, x: nextX, y: nextY };
+          });
           onUpdateMapData(map.id, { placements: nextPlacements });
           recordHistory(map.layers, nextPlacements);
         } else {
@@ -1299,8 +1506,11 @@ export function MapGridCanvas({
     renamingLayerId,
     showMapConfigPopover,
     selectedPlacementId,
+    selectedPlacementIds,
     selectedPlacement,
     selectedObjectId,
+    activeLayerId,
+    clipboardCount,
     tool,
     universalAssets,
     snapToGrid,
@@ -1314,8 +1524,10 @@ export function MapGridCanvas({
     recordHistory,
     handleUndo,
     handleRedo,
-    handleDuplicateSelectedPlacement,
-    deletePlacementById,
+    handleDuplicateSelectedPlacements,
+    handleCopySelectedPlacements,
+    handlePastePlacements,
+    handleDeleteSelectedPlacements,
     handleZoomStep,
     centerBoardInView,
     triggerLockedNotice,
@@ -1582,6 +1794,38 @@ export function MapGridCanvas({
       return;
     }
 
+    if (tool === 'fill' && selectedObjectId && activeLayer) {
+      if (activeLayer.locked) {
+        triggerLockedNotice(activeLayer.name);
+        return;
+      }
+      if (!activeLayer.visible) {
+        const unhidden = map.layers.map((l) =>
+          l.id === activeLayer.id ? { ...l, visible: true } : l
+        );
+        onUpdateMapData(map.id, { layers: unhidden });
+      }
+      const startCol = Math.max(0, Math.min(gridCols - 1, Math.floor(worldPt.x / gridSize)));
+      const startRow = Math.max(0, Math.min(gridRows - 1, Math.floor(worldPt.y / gridSize)));
+      interactionRef.current = {
+        mode: 'fill',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startPanX: pan.x,
+        startPanY: pan.y,
+        fillStartCol: startCol,
+        fillStartRow: startRow,
+        didMutate: false,
+      };
+      setFillRectPreview({
+        minCol: startCol,
+        maxCol: startCol,
+        minRow: startRow,
+        maxRow: startRow,
+      });
+      return;
+    }
+
     if (tool === 'erase') {
       if (activeLayer?.locked) {
         triggerLockedNotice(activeLayer.name);
@@ -1595,7 +1839,7 @@ export function MapGridCanvas({
           placements: nextPlacements,
           ...(map.mainActorPlacementId === hit.id ? { mainActorPlacementId: null } : {}),
         });
-        if (selectedPlacementId === hit.id) setSelectedPlacementId(null);
+        setSelectedPlacementIds((prev) => prev.filter((id) => id !== hit.id));
         didMutate = true;
       }
       interactionRef.current = {
@@ -1604,6 +1848,8 @@ export function MapGridCanvas({
         startClientY: e.clientY,
         startPanX: pan.x,
         startPanY: pan.y,
+        lastPlaceX: worldPt.x,
+        lastPlaceY: worldPt.y,
         didMutate,
       };
       return;
@@ -1611,9 +1857,7 @@ export function MapGridCanvas({
 
     const hit = findTopPlacementAt(worldPt.x, worldPt.y, true);
     if (hit) {
-      setSelectedPlacementId(hit.id);
       const hitLayer = map.layers.find((l) => l.id === hit.layerId);
-      const hitResolved = resolvePlacementProps(hit, objectsById, universalAssets);
       if (hitLayer?.locked) {
         triggerLockedNotice(hitLayer.name);
         focusPlacementOnMap(hit, true);
@@ -1626,6 +1870,31 @@ export function MapGridCanvas({
         };
         return;
       }
+
+      let nextIds: string[];
+      if (e.shiftKey) {
+        if (selectedPlacementIds.includes(hit.id)) {
+          nextIds = selectedPlacementIds.filter((id) => id !== hit.id);
+        } else {
+          nextIds = [...selectedPlacementIds, hit.id];
+        }
+      } else {
+        if (selectedPlacementIds.includes(hit.id) && selectedPlacementIds.length > 1) {
+          nextIds = selectedPlacementIds;
+        } else {
+          nextIds = [hit.id];
+        }
+      }
+      setSelectedPlacementIds(nextIds);
+
+      const hitResolved = resolvePlacementProps(hit, objectsById, universalAssets);
+      const origMap = new Map<string, { x: number; y: number }>();
+      for (const p of map.placements) {
+        if (nextIds.includes(p.id)) {
+          origMap.set(p.id, { x: p.x, y: p.y });
+        }
+      }
+
       interactionRef.current = {
         mode: 'drag-placement',
         startClientX: e.clientX,
@@ -1636,20 +1905,31 @@ export function MapGridCanvas({
         dragIsBlock: hitResolved.objectType === 'block',
         dragStartWorldX: worldPt.x,
         dragStartWorldY: worldPt.y,
+        dragPlacementsOrig: origMap,
         placementOrigX: hit.x,
         placementOrigY: hit.y,
         dragActivated: false,
         didMutate: false,
       };
     } else {
-      setSelectedPlacementId(null);
+      if (!e.shiftKey) {
+        setSelectedPlacementIds([]);
+      }
       interactionRef.current = {
-        mode: 'pan',
+        mode: 'marquee',
         startClientX: e.clientX,
         startClientY: e.clientY,
         startPanX: pan.x,
         startPanY: pan.y,
+        dragStartWorldX: worldPt.x,
+        dragStartWorldY: worldPt.y,
       };
+      setMarqueeBox({
+        startX: worldPt.x,
+        startY: worldPt.y,
+        currentX: worldPt.x,
+        currentY: worldPt.y,
+      });
     }
   };
 
@@ -1738,36 +2018,106 @@ export function MapGridCanvas({
       return;
     }
 
-    if (inter.mode === 'place') {
-      const targetObj = selectedObjectId ? objectsById.get(selectedObjectId) : undefined;
-      const forceGrid = (targetObj?.objectType ?? 'block') === 'block';
-      if (!snapToGrid && !forceGrid && inter.lastPlaceX !== undefined && inter.lastPlaceY !== undefined) {
-        if (Math.hypot(worldPt.x - inter.lastPlaceX, worldPt.y - inter.lastPlaceY) < gridSize * 0.85) {
-          return;
+    if (inter.mode === 'place' && selectedObjectId && activeLayer) {
+      const prevX = inter.lastPlaceX ?? worldPt.x;
+      const prevY = inter.lastPlaceY ?? worldPt.y;
+      const dist = Math.hypot(worldPt.x - prevX, worldPt.y - prevY);
+      const stepSize = Math.max(6, gridSize * 0.4);
+      const steps = Math.max(1, Math.ceil(dist / stepSize));
+
+      let currentPlacementsAcc = map.placements;
+      let anyAdded = false;
+      let lastKey = inter.lastCellKey;
+
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const pt = {
+          x: prevX + (worldPt.x - prevX) * t,
+          y: prevY + (worldPt.y - prevY) * t,
+        };
+        const res = placeObjectAt(pt, currentPlacementsAcc);
+        if (res.added) {
+          currentPlacementsAcc = res.nextPlacements;
+          anyAdded = true;
+          lastKey = res.cellKey;
         }
       }
-      const { nextPlacements, cellKey, added } = placeObjectAt(worldPt, map.placements);
-      if (cellKey !== inter.lastCellKey && added) {
-        inter.lastCellKey = cellKey;
-        inter.lastPlaceX = worldPt.x;
-        inter.lastPlaceY = worldPt.y;
+
+      inter.lastPlaceX = worldPt.x;
+      inter.lastPlaceY = worldPt.y;
+      inter.lastCellKey = lastKey;
+
+      if (anyAdded) {
         inter.didMutate = true;
-        onUpdateMapData(map.id, { placements: nextPlacements });
+        onUpdateMapData(map.id, { placements: currentPlacementsAcc });
       }
       return;
     }
 
+    if (inter.mode === 'fill' && inter.fillStartCol !== undefined && inter.fillStartRow !== undefined) {
+      const col = Math.max(0, Math.min(gridCols - 1, Math.floor(worldPt.x / gridSize)));
+      const row = Math.max(0, Math.min(gridRows - 1, Math.floor(worldPt.y / gridSize)));
+      setFillRectPreview({
+        minCol: Math.min(inter.fillStartCol, col),
+        maxCol: Math.max(inter.fillStartCol, col),
+        minRow: Math.min(inter.fillStartRow, row),
+        maxRow: Math.max(inter.fillStartRow, row),
+      });
+      return;
+    }
+
     if (inter.mode === 'erase') {
-      const hit = findTopPlacementAt(worldPt.x, worldPt.y, true);
-      if (hit) {
-        inter.didMutate = true;
-        const nextPlacements = map.placements.filter((p) => p.id !== hit.id);
-        onUpdateMapData(map.id, {
-          placements: nextPlacements,
-          ...(map.mainActorPlacementId === hit.id ? { mainActorPlacementId: null } : {}),
+      const prevX = inter.lastPlaceX ?? worldPt.x;
+      const prevY = inter.lastPlaceY ?? worldPt.y;
+      const dist = Math.hypot(worldPt.x - prevX, worldPt.y - prevY);
+      const stepSize = Math.max(6, gridSize * 0.4);
+      const steps = Math.max(1, Math.ceil(dist / stepSize));
+
+      let currentPlacementsAcc = map.placements;
+      let didRemoveAny = false;
+      const removedIds: string[] = [];
+
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const pt = {
+          x: prevX + (worldPt.x - prevX) * t,
+          y: prevY + (worldPt.y - prevY) * t,
+        };
+        const hit = currentPlacementsAcc.find((p) => {
+          if (p.layerId !== activeLayerId) return false;
+          const pw = p.width ?? gridSize;
+          const ph = p.height ?? gridSize;
+          return pt.x >= p.x && pt.x <= p.x + pw && pt.y >= p.y && pt.y <= p.y + ph;
         });
-        if (selectedPlacementId === hit.id) setSelectedPlacementId(null);
+        if (hit) {
+          currentPlacementsAcc = currentPlacementsAcc.filter((p) => p.id !== hit.id);
+          removedIds.push(hit.id);
+          didRemoveAny = true;
+        }
       }
+
+      inter.lastPlaceX = worldPt.x;
+      inter.lastPlaceY = worldPt.y;
+
+      if (didRemoveAny) {
+        inter.didMutate = true;
+        setSelectedPlacementIds((prev) => prev.filter((id) => !removedIds.includes(id)));
+        const mainRemoved =
+          Boolean(map.mainActorPlacementId) && removedIds.includes(map.mainActorPlacementId!);
+        onUpdateMapData(map.id, {
+          placements: currentPlacementsAcc,
+          ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+        });
+      }
+      return;
+    }
+
+    if (inter.mode === 'marquee') {
+      setMarqueeBox((prev) =>
+        prev
+          ? { ...prev, currentX: worldPt.x, currentY: worldPt.y }
+          : { startX: worldPt.x, startY: worldPt.y, currentX: worldPt.x, currentY: worldPt.y }
+      );
       return;
     }
 
@@ -1794,13 +2144,29 @@ export function MapGridCanvas({
       const shouldSnap = Boolean(inter.dragIsBlock) || (snapToGrid && !e.altKey);
       const nextX = shouldSnap ? Math.round(rawX / gridSize) * gridSize : Math.round(rawX);
       const nextY = shouldSnap ? Math.round(rawY / gridSize) * gridSize : Math.round(rawY);
-      if (nextX !== inter.placementOrigX || nextY !== inter.placementOrigY) {
+      const stepX = nextX - inter.placementOrigX;
+      const stepY = nextY - inter.placementOrigY;
+
+      if (stepX !== 0 || stepY !== 0) {
         inter.didMutate = true;
       }
-      const nextPlacements = map.placements.map((p) =>
-        p.id === inter.dragPlacementId ? { ...p, x: nextX, y: nextY } : p
-      );
-      onUpdateMapData(map.id, { placements: nextPlacements });
+
+      if (inter.dragPlacementsOrig && inter.dragPlacementsOrig.size > 0) {
+        const origMap = inter.dragPlacementsOrig;
+        const nextPlacements = map.placements.map((p) => {
+          const orig = origMap.get(p.id);
+          if (orig) {
+            return { ...p, x: orig.x + stepX, y: orig.y + stepY };
+          }
+          return p;
+        });
+        onUpdateMapData(map.id, { placements: nextPlacements });
+      } else {
+        const nextPlacements = map.placements.map((p) =>
+          p.id === inter.dragPlacementId ? { ...p, x: nextX, y: nextY } : p
+        );
+        onUpdateMapData(map.id, { placements: nextPlacements });
+      }
       return;
     }
 
@@ -1910,6 +2276,89 @@ export function MapGridCanvas({
       e.clientX - inter.startClientX,
       e.clientY - inter.startClientY
     );
+
+    if (inter.mode === 'marquee') {
+      if (marqueeBox) {
+        const minX = Math.min(marqueeBox.startX, marqueeBox.currentX);
+        const maxX = Math.max(marqueeBox.startX, marqueeBox.currentX);
+        const minY = Math.min(marqueeBox.startY, marqueeBox.currentY);
+        const maxY = Math.max(marqueeBox.startY, marqueeBox.currentY);
+
+        if (maxX - minX > 3 || maxY - minY > 3) {
+          const inside = map.placements
+            .filter((p) => {
+              if (p.layerId !== activeLayerId) return false;
+              const pw = p.width ?? gridSize;
+              const ph = p.height ?? gridSize;
+              return p.x + pw >= minX && p.x <= maxX && p.y + ph >= minY && p.y <= maxY;
+            })
+            .map((p) => p.id);
+
+          if (e.shiftKey) {
+            const combined = Array.from(new Set([...selectedPlacementIds, ...inside]));
+            setSelectedPlacementIds(combined);
+          } else {
+            setSelectedPlacementIds(inside);
+          }
+        }
+      }
+      setMarqueeBox(null);
+      interactionRef.current = {
+        mode: 'none',
+        startClientX: 0,
+        startClientY: 0,
+        startPanX: 0,
+        startPanY: 0,
+      };
+      return;
+    }
+
+    if (inter.mode === 'fill' && fillRectPreview && selectedObjectId && activeLayer) {
+      const { minCol, maxCol, minRow, maxRow } = fillRectPreview;
+      const newItems: MapPlacement[] = [];
+      const occupied = new Set<string>();
+      for (const p of map.placements) {
+        if (p.layerId === activeLayer.id) {
+          occupied.add(`${p.x}:${p.y}:${p.objectId}`);
+        }
+      }
+
+      for (let r = minRow; r <= maxRow; r++) {
+        for (let c = minCol; c <= maxCol; c++) {
+          const x = c * gridSize;
+          const y = r * gridSize;
+          const key = `${x}:${y}:${selectedObjectId}`;
+          if (!occupied.has(key)) {
+            newItems.push({
+              id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              objectId: selectedObjectId,
+              layerId: activeLayer.id,
+              x,
+              y,
+              width: gridSize,
+              height: gridSize,
+            });
+            occupied.add(key);
+          }
+        }
+      }
+
+      setFillRectPreview(null);
+      if (newItems.length > 0) {
+        const nextPlacements = [...map.placements, ...newItems];
+        onUpdateMapData(map.id, { placements: nextPlacements });
+        recordHistory(map.layers, nextPlacements);
+      }
+      interactionRef.current = {
+        mode: 'none',
+        startClientX: 0,
+        startClientY: 0,
+        startPanX: 0,
+        startPanY: 0,
+      };
+      return;
+    }
+
     if (
       inter.mode === 'drag-placement' &&
       inter.dragPlacementId &&
@@ -2718,12 +3167,13 @@ export function MapGridCanvas({
                       objectsById,
                       universalAssets
                     );
-                    const isSelected = selectedPlacementId === placement.id;
+                    const isSelected = selectedPlacementIds.includes(placement.id);
                     const isMainAnchor = map.mainActorPlacementId === placement.id;
                     const isEditingColliders =
                       isSelected && (inspectorTab === 'colliders' || showColliders);
                     const canFreeResize =
                       isSelected &&
+                      selectedPlacementIds.length === 1 &&
                       tool === 'select' &&
                       !layer.locked &&
                       !isEditingColliders &&
@@ -2977,7 +3427,7 @@ export function MapGridCanvas({
             </svg>
 
             {/* Hover Cell Preview */}
-            {hoverSnap && (tool === 'place' || tool === 'erase') && (
+            {hoverSnap && (tool === 'place' || tool === 'erase' || tool === 'fill') && (
               <div
                 style={{
                   transform: `translate3d(${hoverSnap.x + activeLayerShift.x}px, ${hoverSnap.y + activeLayerShift.y}px, 0)`,
@@ -2991,7 +3441,7 @@ export function MapGridCanvas({
                   tool === 'erase' ? 'bg-red-500/15' : 'bg-white/5'
                 }`}
               >
-                {tool === 'place' && activeObject && (
+                {(tool === 'place' || tool === 'fill') && activeObject && (
                   <div className="w-full h-full opacity-65 flex items-center justify-center">
                     {activeObjectSprite ? (
                       <img
@@ -3012,6 +3462,49 @@ export function MapGridCanvas({
                 )}
               </div>
             )}
+
+            {/* Fill Rect Preview */}
+            {fillRectPreview && (() => {
+              const x = fillRectPreview.minCol * gridSize;
+              const y = fillRectPreview.minRow * gridSize;
+              const w = (fillRectPreview.maxCol - fillRectPreview.minCol + 1) * gridSize;
+              const h = (fillRectPreview.maxRow - fillRectPreview.minRow + 1) * gridSize;
+              const count =
+                (fillRectPreview.maxCol - fillRectPreview.minCol + 1) *
+                (fillRectPreview.maxRow - fillRectPreview.minRow + 1);
+              return (
+                <div
+                  style={{
+                    transform: `translate3d(${x + activeLayerShift.x}px, ${y + activeLayerShift.y}px, 0)`,
+                    width: `${w}px`,
+                    height: `${h}px`,
+                  }}
+                  className="absolute top-0 left-0 z-20 pointer-events-none border-2 border-dashed border-[#A8C7FA] bg-[#A8C7FA]/20 flex items-center justify-center"
+                >
+                  <span className="px-2 py-0.5 rounded-full bg-[#171A23]/90 text-[#A8C7FA] text-[10px] font-mono font-semibold tracking-wide border border-[#A8C7FA]/40 shadow-sm pointer-events-none">
+                    {count} {count === 1 ? 'bloque' : 'bloques'}
+                  </span>
+                </div>
+              );
+            })()}
+
+            {/* Marquee Selection Box */}
+            {marqueeBox && (() => {
+              const minX = Math.min(marqueeBox.startX, marqueeBox.currentX);
+              const maxX = Math.max(marqueeBox.startX, marqueeBox.currentX);
+              const minY = Math.min(marqueeBox.startY, marqueeBox.currentY);
+              const maxY = Math.max(marqueeBox.startY, marqueeBox.currentY);
+              return (
+                <div
+                  style={{
+                    transform: `translate3d(${minX + activeLayerShift.x}px, ${minY + activeLayerShift.y}px, 0)`,
+                    width: `${Math.max(1, maxX - minX)}px`,
+                    height: `${Math.max(1, maxY - minY)}px`,
+                  }}
+                  className="absolute top-0 left-0 z-30 pointer-events-none border border-[#A8C7FA] bg-[#A8C7FA]/15 rounded-[2px]"
+                />
+              );
+            })()}
           </div>
 
           {/* Floating Top Header Bar (Responsive wrap prevents overlap on narrower screens) */}
@@ -3906,8 +4399,70 @@ export function MapGridCanvas({
               </button>
             </div>
 
-            {/* Bottom-Center: Selected Object Quick-Action Bar (Builda-inspired) */}
-            {selectedPlacement && (
+            {/* Bottom-Center: Multi-Selection Floating Action Bar */}
+            {selectedPlacementIds.length > 1 && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto flex items-center gap-1.5 p-1.5 bg-[#171A23]/96 backdrop-blur-md ring-1 ring-[#A8C7FA]/40 rounded-full shadow-2xl"
+              >
+                <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#244075]/80 text-[#D6E3FF] text-xs font-semibold">
+                  <span className="font-mono tabular-nums">{selectedPlacementIds.length}</span>
+                  <span className="hidden xs:inline">seleccionados</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDuplicateSelectedPlacements}
+                  title="Duplicar selección (Ctrl+D)"
+                  aria-label="Duplicar selección"
+                  className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[#A8C7FA]" />
+                  <span className="hidden sm:inline">Duplicar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopySelectedPlacements}
+                  title="Copiar selección (Ctrl+C)"
+                  aria-label="Copiar selección"
+                  className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[#C4C9DB]" />
+                  <span className="hidden sm:inline">Copiar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSnapSelectedToGrid}
+                  title="Alinear selección a cuadrícula"
+                  aria-label="Alinear selección a cuadrícula"
+                  className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <Magnet className="w-3.5 h-3.5 text-[#A8C7FA]" />
+                  <span className="hidden sm:inline">Snap</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteSelectedPlacements}
+                  title="Eliminar seleccionados (Supr)"
+                  aria-label="Eliminar seleccionados"
+                  className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#5C1E24]/80 hover:bg-[#70262D] text-[#FFDAD6] text-xs font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Borrar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlacementIds([])}
+                  title="Deseleccionar todo (Esc)"
+                  aria-label="Deseleccionar todo"
+                  className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Bottom-Center: Single Selected Object Quick-Action Bar */}
+            {selectedPlacement && selectedPlacementIds.length === 1 && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 className="pointer-events-auto flex items-center gap-1 p-1 bg-[#1E222E]/95 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-2xl"
@@ -3941,7 +4496,7 @@ export function MapGridCanvas({
                 <button
                   type="button"
                   onClick={handleDuplicateSelectedPlacement}
-                  title="Duplicate selected object"
+                  title="Duplicate selected object (Ctrl+D)"
                   aria-label="Duplicate selected object"
                   className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
                 >
@@ -3958,8 +4513,8 @@ export function MapGridCanvas({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedPlacementId(null)}
-                  title="Done editing"
+                  onClick={() => setSelectedPlacementIds([])}
+                  title="Done editing (Esc)"
                   aria-label="Done editing"
                   className="m3-motion m3-press h-8 px-3 inline-flex items-center gap-1 rounded-full bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-[11px] font-semibold cursor-pointer"
                 >
@@ -3969,12 +4524,12 @@ export function MapGridCanvas({
               </div>
             )}
 
-            {/* Bottom-Right: Placement Mode (Grid|Free), Stamp & Eraser */}
+            {/* Bottom-Right: Tool selection, Placement Mode, and Paste */}
             <div
               onPointerDown={(e) => e.stopPropagation()}
               className="pointer-events-auto flex items-center gap-1.5"
             >
-              {!selectedPlacement && (
+              {selectedPlacementIds.length === 0 && (
                 <div
                   className="flex items-center bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full p-0.5 shadow-lg"
                   title="Movement mode for non-blocks"
@@ -4009,17 +4564,32 @@ export function MapGridCanvas({
               <div className="flex items-center gap-0.5 p-1 bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-lg">
                 <button
                   type="button"
+                  onClick={() => setTool('select')}
+                  title="Seleccionar (V) · Shift+clic o arrastrar para selección múltiple"
+                  aria-label="Seleccionar"
+                  className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
+                    tool === 'select'
+                      ? 'bg-[#A8C7FA] text-[#062E6F]'
+                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[11px] font-semibold hidden md:inline">Sel</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
                       const first = universalAssets.find((a) => a.kind === 'object');
                       if (first) setSelectedObjectId(first.id);
                     }
                     setTool('place');
-                    setSelectedPlacementId(null);
+                    setSelectedPlacementIds([]);
                     setBottomDockCollapsed(false);
                   }}
-                  title={activeObject ? `Place ${activeObject.name}` : 'Place Object'}
-                  aria-label="Place object"
+                  title={activeObject ? `Pincel continuo (B) · ${activeObject.name}` : 'Pincel continuo (B)'}
+                  aria-label="Pincel"
                   className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
                     tool === 'place'
                       ? 'bg-[#A8C7FA] text-[#062E6F]'
@@ -4027,17 +4597,43 @@ export function MapGridCanvas({
                   }`}
                 >
                   <Stamp className="w-3.5 h-3.5 shrink-0" />
-                  {activeObject && tool === 'place' && (
+                  {activeObject && tool === 'place' ? (
                     <span className="text-[11px] font-semibold max-w-[78px] truncate hidden sm:inline">
                       {activeObject.name}
                     </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold hidden md:inline">Pincel</span>
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
+                      const first = universalAssets.find((a) => a.kind === 'object');
+                      if (first) setSelectedObjectId(first.id);
+                    }
+                    setTool('fill');
+                    setSelectedPlacementIds([]);
+                    setBottomDockCollapsed(false);
+                  }}
+                  title={activeObject ? `Pincel de relleno rectangular (R) · ${activeObject.name}` : 'Pincel de relleno (R)'}
+                  aria-label="Relleno"
+                  className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
+                    tool === 'fill'
+                      ? 'bg-[#A8C7FA] text-[#062E6F]'
+                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <PaintBucket className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[11px] font-semibold hidden md:inline">Relleno</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setTool((prev) => (prev === 'erase' ? 'select' : 'erase'))}
-                  title="Erase on active layer"
-                  aria-label="Erase"
+                  title="Borrador continuo (E)"
+                  aria-label="Borrador"
                   className={`m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
                     tool === 'erase'
                       ? 'bg-[#5C1E24] text-[#FFDAD6] ring-1 ring-[#FFB4AB]/40'
@@ -4046,17 +4642,38 @@ export function MapGridCanvas({
                 >
                   <Eraser className="w-3.5 h-3.5" />
                 </button>
+
+                {clipboardCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePastePlacements}
+                    title={`Pegar ${clipboardCount} objetos del portapapeles (Ctrl+V)`}
+                    aria-label={`Pegar ${clipboardCount} objetos`}
+                    className="m3-motion m3-press h-7 px-2 flex items-center gap-1 rounded-full bg-[#244075] text-[#D6E3FF] hover:bg-[#325699] text-[11px] font-semibold cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+                    <span className="tabular-nums font-mono">{clipboardCount}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </main>
       </div>
 
-      {/* Bottom Sheet: Builda-inspired Material 3 Shelf or Selected Object Inspector */}
+      {/* Bottom Sheet: Builda-inspired Material 3 Shelf, Multi-Select Panel, or Selected Object Inspector */}
       <section
-        aria-label={selectedPlacement ? 'Selected Object Properties' : 'Global Objects'}
+        aria-label={
+          selectedPlacementIds.length > 1
+            ? 'Multi-Selection Actions'
+            : selectedPlacement
+            ? 'Selected Object Properties'
+            : 'Global Objects'
+        }
         className={`shrink-0 bg-[#171A23] ring-1 ring-white/10 rounded-t-[28px] z-20 flex flex-col overflow-hidden shadow-2xl ${
-          selectedPlacement
+          selectedPlacementIds.length > 1
+            ? 'h-44 sm:h-48'
+            : selectedPlacement
             ? isInspectorExpanded
               ? 'h-88 sm:h-[28rem]'
               : 'h-68 sm:h-76'
@@ -4065,7 +4682,80 @@ export function MapGridCanvas({
             : 'h-48 sm:h-52'
         }`}
       >
-        {selectedPlacement ? (
+        {selectedPlacementIds.length > 1 ? (
+          <div className="flex flex-col h-full min-h-0 p-3 sm:p-4 gap-3">
+            <div className="flex items-center justify-between gap-3 border-b border-white/8 pb-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="font-display text-sm font-semibold text-[#E4E6F0]">
+                  Selección múltiple
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#244075] text-[#D6E3FF] text-[11px] font-mono font-semibold">
+                  {selectedPlacementIds.length} objetos
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlacementIds([])}
+                  className="m3-motion m3-press h-7 px-3 rounded-full text-xs font-medium text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  Deseleccionar (Esc)
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 overflow-y-auto">
+              <button
+                type="button"
+                onClick={handleDuplicateSelectedPlacements}
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#2F374B] hover:bg-[#384259] text-xs font-semibold text-[#DAE2F9] hover:text-white cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5 text-[#A8C7FA]" />
+                <span>Duplicar grupo (Ctrl+D)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopySelectedPlacements}
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#2F374B] hover:bg-[#384259] text-xs font-semibold text-[#DAE2F9] hover:text-white cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5 text-[#C4C9DB]" />
+                <span>Copiar grupo (Ctrl+C)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSnapSelectedToGrid}
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#2F374B] hover:bg-[#384259] text-xs font-semibold text-[#DAE2F9] hover:text-white cursor-pointer"
+              >
+                <Magnet className="w-3.5 h-3.5 text-[#A8C7FA]" />
+                <span>Alinear a cuadrícula</span>
+              </button>
+              {map.layers.length > 1 && (
+                <div className="flex items-center gap-1.5 bg-[#1F2330] rounded-full px-2.5 py-1 text-xs">
+                  <span className="text-[#9CA4BA]">Mover a capa:</span>
+                  <select
+                    value={activeLayerId}
+                    onChange={(e) => handleMoveSelectedToLayer(e.target.value)}
+                    className="bg-transparent text-xs text-[#A8C7FA] font-medium focus:outline-none cursor-pointer"
+                  >
+                    {map.layers.map((l) => (
+                      <option key={l.id} value={l.id} className="bg-[#171A23] text-white">
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={handleDeleteSelectedPlacements}
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#5C1E24]/80 hover:bg-[#70262D] text-xs font-semibold text-[#FFDAD6] cursor-pointer sm:ml-auto"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Eliminar selección</span>
+              </button>
+            </div>
+          </div>
+        ) : selectedPlacement ? (
           (() => {
             const resolved = resolvePlacementProps(
               selectedPlacement,

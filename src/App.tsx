@@ -1107,9 +1107,14 @@ export default function App() {
       ) : (
         <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#11131A] text-[#E4E6F0]">
           <header className="h-14 px-4 sm:px-6 bg-[#171A23] border-b border-white/8 flex items-center justify-between gap-3 sm:gap-6 shrink-0 min-w-0">
-            <span className="font-display text-base font-bold tracking-tight text-[#E4E6F0] whitespace-nowrap shrink-0">
-              Forja
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="font-display text-base font-bold tracking-tight text-[#E4E6F0] whitespace-nowrap">
+                Aether
+              </span>
+              <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[#244075] text-[#D6E3FF] border border-[#A8C7FA]/30">
+                Studio
+              </span>
+            </div>
 
             <span className="hidden xs:inline sm:inline text-xs text-[#9CA4BA] whitespace-nowrap shrink-0">
               Projects <span aria-hidden="true">·</span>{' '}
@@ -1262,6 +1267,26 @@ export default function App() {
               </div>
             )}
 
+            {/* Aether Studio Hero Banner */}
+            <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 pt-3 pb-1">
+              <div className="relative w-full rounded-2xl overflow-hidden border border-white/10 shadow-lg bg-[#0F1117] group">
+                <img
+                  src="/assets/aistudio/banner_892a3da0.jpg"
+                  alt="Aether Game Engine"
+                  className="w-full h-28 xs:h-36 sm:h-48 md:h-56 object-cover object-center transform transition-transform duration-500 ease-out group-hover:scale-[1.01]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0e1017] via-[#0e1017]/40 to-transparent pointer-events-none" />
+                <div className="absolute bottom-3 left-4 sm:bottom-4 sm:left-6 flex items-baseline gap-2.5">
+                  <h1 className="font-display text-lg sm:text-2xl font-bold tracking-tight text-white drop-shadow-md">
+                    Aether
+                  </h1>
+                  <span className="text-xs sm:text-sm font-medium text-[#A8C7FA] drop-shadow">
+                    Game Studio &amp; Engine
+                  </span>
+                </div>
+              </div>
+            </div>
+
             <div className="flex-1 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row min-h-0 p-4 sm:p-5 gap-4">
               <main className="flex-1 min-w-0 overflow-y-auto">
                 {projects.length === 0 ? (
@@ -1270,7 +1295,7 @@ export default function App() {
                       No saved projects
                     </p>
                     <p className="text-xs text-[#9CA4BA] leading-relaxed">
-                      Create a new project or import an existing Forja bundle to start building.
+                      Create a new project or import an existing Aether bundle to start building.
                     </p>
                     <button
                       type="button"

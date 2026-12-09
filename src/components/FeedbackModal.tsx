@@ -50,7 +50,7 @@ export function FeedbackModal({
   if (!isOpen) return null;
 
   const meta = CATEGORY_LABELS[category];
-  const fullSubject = `[Forja · ${meta.subjectTag}] ${subject.trim() || meta.title}`;
+  const fullSubject = `[Aether · ${meta.subjectTag}] ${subject.trim() || meta.title}`;
 
   const contextLines = includeContext
     ? [
