@@ -102,19 +102,21 @@ export function ColorPickerPopover({
 
   return (
     <div
-      className="w-72 sm:w-80 bg-[#1B1C20] border border-[#34363C] rounded-[4px] p-3 space-y-3 shadow-2xl"
+      className="w-72 sm:w-80 bg-[#1E222E] ring-1 ring-white/12 rounded-[24px] p-4 space-y-3.5 shadow-2xl"
       role="dialog"
       aria-label="Color and transparency picker"
     >
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-white">Color &amp; Opacity</span>
+        <span className="font-display text-xs font-semibold text-[#E4E6F0]">
+          Color &amp; Opacity
+        </span>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={onActivateEyedropper}
             title="Pick color from canvas"
             aria-label="Pick color from canvas"
-            className="w-6 h-6 flex items-center justify-center rounded-[2px] text-[#9CA3AF] hover:text-white hover:bg-[#2A2D34] transition-colors cursor-pointer"
+            className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/8 cursor-pointer"
           >
             <Pipette className="w-3.5 h-3.5" />
           </button>
@@ -122,7 +124,7 @@ export function ColorPickerPopover({
             type="button"
             onClick={onClose}
             aria-label="Close color picker"
-            className="w-6 h-6 flex items-center justify-center rounded-[2px] text-[#9CA3AF] hover:text-white hover:bg-[#2A2D34] transition-colors cursor-pointer"
+            className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/8 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -149,7 +151,7 @@ export function ColorPickerPopover({
           isDraggingSvRef.current = false;
         }}
         style={{ backgroundColor: hueColor }}
-        className="relative w-full h-36 rounded-[3px] border border-[#34363C] overflow-hidden touch-none cursor-crosshair"
+        className="relative w-full h-36 rounded-2xl ring-1 ring-white/12 overflow-hidden touch-none cursor-crosshair"
       >
         <div className="absolute inset-0 bg-gradient-to-r from-white to-transparent pointer-events-none" />
         <div className="absolute inset-0 bg-gradient-to-t from-black to-transparent pointer-events-none" />
@@ -164,7 +166,7 @@ export function ColorPickerPopover({
       </div>
 
       {/* Hue Slider */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div
           ref={hueBarRef}
           onPointerDown={(e) => {
@@ -187,7 +189,7 @@ export function ColorPickerPopover({
             background:
               'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)',
           }}
-          className="relative h-3.5 rounded-[2px] border border-[#34363C] touch-none cursor-pointer"
+          className="relative h-3.5 rounded-full ring-1 ring-white/12 touch-none cursor-pointer"
           role="slider"
           aria-label="Hue"
           aria-valuemin={0}
@@ -196,12 +198,12 @@ export function ColorPickerPopover({
         >
           <span
             style={{ left: `${(hsv.h / 360) * 100}%` }}
-            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-4 bg-white border border-black/70 rounded-[2px] pointer-events-none"
+            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-4.5 bg-white ring-1 ring-black/60 rounded-full shadow pointer-events-none"
           />
         </div>
 
         {/* Opacity / Transparency Slider */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <div
             ref={opacityBarRef}
             onPointerDown={(e) => {
@@ -220,7 +222,7 @@ export function ColorPickerPopover({
             onPointerCancel={() => {
               isDraggingOpacityRef.current = false;
             }}
-            className="relative flex-1 h-3.5 rounded-[2px] border border-[#34363C] overflow-hidden touch-none cursor-pointer"
+            className="relative flex-1 h-3.5 rounded-full ring-1 ring-white/12 overflow-hidden touch-none cursor-pointer"
             role="slider"
             aria-label="Opacity"
             aria-valuemin={0}
@@ -246,11 +248,11 @@ export function ColorPickerPopover({
             />
             <span
               style={{ left: `${opacity}%` }}
-              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-4 bg-white border border-black/70 rounded-[2px] pointer-events-none"
+              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-4.5 bg-white ring-1 ring-black/60 rounded-full shadow pointer-events-none"
             />
           </div>
 
-          <span className="w-10 text-right font-mono tabular-nums text-[11px] text-[#D1D5DB]">
+          <span className="w-10 text-right font-mono tabular-nums text-[11px] text-[#DAE2F9]">
             {opacity}%
           </span>
         </div>
@@ -258,7 +260,7 @@ export function ColorPickerPopover({
 
       {/* Preview Swatch, Hex Input & Save Color Button */}
       <div className="flex items-center gap-2">
-        <div className="relative w-8 h-8 rounded-[3px] border border-[#4B5563] overflow-hidden shrink-0">
+        <div className="relative w-8 h-8 rounded-full ring-1 ring-white/18 overflow-hidden shrink-0">
           <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
             <defs>
               <pattern id="swatch-preview-chk" width="8" height="8" patternUnits="userSpaceOnUse">
@@ -291,17 +293,17 @@ export function ColorPickerPopover({
           }}
           aria-label="Hex color code"
           maxLength={7}
-          className="flex-1 min-w-0 h-8 px-2 bg-[#101114] border border-[#2E3036] rounded-[3px] font-mono text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
+          className="flex-1 min-w-0 h-8 px-2.5 bg-[#11131A] border border-white/10 rounded-xl font-mono text-xs text-white focus:outline-none focus:border-[#A8C7FA]"
         />
 
         <button
           type="button"
           onClick={() => onChangeOpacity(opacity === 0 ? 100 : 0)}
           title={opacity === 0 ? 'Set 100% opaque' : 'Set 0% transparent'}
-          className={`h-8 px-2 text-[11px] font-medium rounded-[3px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`m3-motion m3-press h-8 px-2.5 text-[11px] font-medium rounded-full whitespace-nowrap shrink-0 cursor-pointer ${
             opacity === 0
-              ? 'bg-[#E5E7EB] text-[#141517] border-white'
-              : 'bg-[#25272D] text-[#D1D5DB] border-[#34363C] hover:text-white'
+              ? 'bg-[#A8C7FA] text-[#062E6F] font-semibold'
+              : 'bg-[#262B3A] hover:bg-[#303749] text-[#DAE2F9] hover:text-white'
           }`}
         >
           {opacity === 0 ? 'Opaque' : 'Clear 0%'}
@@ -313,7 +315,7 @@ export function ColorPickerPopover({
           disabled={isCurrentSaved}
           title={isCurrentSaved ? 'Color already saved' : 'Save current color'}
           aria-label="Save color"
-          className="inline-flex items-center gap-1 h-8 px-2.5 bg-[#E5E7EB] hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-[#141517] text-[11px] font-semibold rounded-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="m3-motion m3-press inline-flex items-center gap-1 h-8 px-3 bg-[#A8C7FA] hover:bg-[#C2D8FC] disabled:opacity-40 disabled:pointer-events-none text-[#062E6F] text-[11px] font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer"
         >
           <BookmarkPlus className="w-3.5 h-3.5" />
           <span>Save</span>
@@ -322,18 +324,18 @@ export function ColorPickerPopover({
 
       {/* Preset Palette */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] text-[#8B93A1]">
+        <div className="flex items-center justify-between text-[11px] text-[#9CA4BA]">
           <span>Presets</span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {[25, 50, 75, 100].map((pct) => (
               <button
                 key={pct}
                 type="button"
                 onClick={() => onChangeOpacity(pct)}
-                className={`px-1 rounded-[2px] font-mono tabular-nums cursor-pointer ${
+                className={`m3-motion px-2 py-0.5 rounded-full font-mono tabular-nums cursor-pointer ${
                   opacity === pct
-                    ? 'bg-[#34373E] text-white'
-                    : 'text-[#8B93A1] hover:text-white'
+                    ? 'bg-[#244075] text-[#D6E3FF]'
+                    : 'text-[#9CA4BA] hover:text-white hover:bg-white/6'
                 }`}
               >
                 {pct}%
@@ -354,8 +356,10 @@ export function ColorPickerPopover({
                 }}
                 aria-label={`Select preset color ${swatch}`}
                 style={{ backgroundColor: swatch }}
-                className={`h-6 rounded-[2px] border transition-transform cursor-pointer ${
-                  active ? 'border-white scale-105' : 'border-[#3D4049] hover:border-[#9CA3AF]'
+                className={`m3-motion h-6 rounded-full ring-1 cursor-pointer ${
+                  active
+                    ? 'ring-2 ring-[#A8C7FA] scale-105'
+                    : 'ring-white/15 hover:ring-white/40'
                 }`}
               />
             );
@@ -364,13 +368,13 @@ export function ColorPickerPopover({
       </div>
 
       {/* Saved Colors */}
-      <div className="pt-2 border-t border-[#2A2C33] space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] text-[#8B93A1]">
+      <div className="pt-2.5 border-t border-white/8 space-y-1.5">
+        <div className="flex items-center justify-between text-[11px] text-[#9CA4BA]">
           <span>Saved Colors ({savedColors.length})</span>
         </div>
 
         {savedColors.length === 0 ? (
-          <p className="text-[11px] text-[#6B7280] py-1">
+          <p className="text-[11px] text-[#7D859C] py-1">
             No saved colors yet. Click Save to keep colors across drawings.
           </p>
         ) : (
@@ -388,8 +392,8 @@ export function ColorPickerPopover({
                     }}
                     title={`${saved.hex} · ${saved.opacity}%`}
                     aria-label={`Select saved color ${saved.hex} at ${saved.opacity}% opacity`}
-                    className={`relative w-full h-6 rounded-[2px] border overflow-hidden cursor-pointer ${
-                      active ? 'border-white' : 'border-[#3D4049] hover:border-[#9CA3AF]'
+                    className={`m3-motion relative w-full h-6 rounded-full ring-1 overflow-hidden cursor-pointer ${
+                      active ? 'ring-2 ring-[#A8C7FA]' : 'ring-white/15 hover:ring-white/40'
                     }`}
                   >
                     <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
@@ -407,7 +411,7 @@ export function ColorPickerPopover({
                       onDeleteSavedColor(saved.id);
                     }}
                     aria-label={`Remove saved color ${saved.hex}`}
-                    className={`absolute -top-1 -right-1 w-3.5 h-3.5 bg-[#141517] border border-[#4B5563] rounded-full text-[9px] leading-none text-[#D1D5DB] hover:text-white items-center justify-center cursor-pointer ${
+                    className={`absolute -top-1 -right-1 w-3.5 h-3.5 bg-[#11131A] ring-1 ring-white/25 rounded-full text-[9px] leading-none text-[#DAE2F9] hover:text-white items-center justify-center cursor-pointer ${
                       active ? 'flex' : 'hidden group-hover:flex'
                     }`}
                   >

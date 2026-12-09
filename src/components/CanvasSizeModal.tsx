@@ -48,7 +48,7 @@ export function CanvasSizeModal({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/75"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="canvas-size-title"
@@ -56,38 +56,38 @@ export function CanvasSizeModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-sm bg-[#1F2023] border border-[#34363C] rounded-[4px] overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 bg-[#24262A] border-b border-[#32343A]">
-          <h2 id="canvas-size-title" className="text-sm font-semibold text-[#F3F4F6]">
+      <div className="w-full max-w-sm bg-[#171A23] ring-1 ring-white/10 rounded-[28px] overflow-hidden shadow-2xl">
+        <div className="flex items-center justify-between px-5 py-4 bg-[#1E222E]/70 border-b border-white/6">
+          <h2 id="canvas-size-title" className="font-display text-base font-semibold text-white tracking-tight">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#32343A] transition-colors cursor-pointer"
+            className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-5">
-          <div className="flex flex-col items-center">
-            <div className="relative flex items-center gap-2">
+          <div className="flex flex-col items-center p-4 rounded-2xl bg-[#1E222E] ring-1 ring-white/6">
+            <div className="relative flex items-center gap-2.5">
               <div className="flex flex-col items-center justify-center pr-1">
-                <span className="font-mono tabular-nums text-[11px] text-[#9CA3AF] bg-[#141517] border border-[#32343A] px-1.5 py-0.5 rounded-[2px]">
+                <span className="font-mono tabular-nums text-[11px] text-[#9CA4BA]">
                   {size}px
                 </span>
               </div>
 
-              <div className="w-44 h-44 border border-[#4B5563] relative overflow-hidden bg-[#141517]">
+              <div className="w-44 h-44 rounded-2xl ring-1 ring-white/15 relative overflow-hidden bg-[#11131A]">
                 <svg className="w-full h-full block" viewBox="0 0 176 176" aria-hidden="true">
                   <defs>
                     <pattern id="canvas-size-checker" width="16" height="16" patternUnits="userSpaceOnUse">
-                      <rect width="8" height="8" fill="#2A2D34" />
-                      <rect x="8" width="8" height="8" fill="#1E2025" />
-                      <rect y="8" width="8" height="8" fill="#1E2025" />
-                      <rect x="8" y="8" width="8" height="8" fill="#2A2D34" />
+                      <rect width="8" height="8" fill="#232836" />
+                      <rect x="8" width="8" height="8" fill="#181C26" />
+                      <rect y="8" width="8" height="8" fill="#181C26" />
+                      <rect x="8" y="8" width="8" height="8" fill="#232836" />
                     </pattern>
                   </defs>
                   <rect width="176" height="176" fill="url(#canvas-size-checker)" />
@@ -100,7 +100,7 @@ export function CanvasSizeModal({
                         y1={0}
                         x2={xPos}
                         y2={176}
-                        stroke="rgba(229,231,235,0.45)"
+                        stroke="rgba(168,199,250,0.45)"
                         strokeWidth="1"
                         strokeDasharray="3 3"
                       />
@@ -115,7 +115,7 @@ export function CanvasSizeModal({
                         y1={yPos}
                         x2={176}
                         y2={yPos}
-                        stroke="rgba(229,231,235,0.45)"
+                        stroke="rgba(168,199,250,0.45)"
                         strokeWidth="1"
                         strokeDasharray="3 3"
                       />
@@ -125,8 +125,8 @@ export function CanvasSizeModal({
               </div>
             </div>
 
-            <div className="mt-2 pl-12">
-              <span className="font-mono tabular-nums text-[11px] text-[#9CA3AF] bg-[#141517] border border-[#32343A] px-1.5 py-0.5 rounded-[2px]">
+            <div className="mt-2.5 pl-10">
+              <span className="font-mono tabular-nums text-[11px] text-[#9CA4BA]">
                 {size}px
               </span>
             </div>
@@ -134,13 +134,13 @@ export function CanvasSizeModal({
 
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between gap-4">
-              <span className="text-[#D1D5DB] font-medium">Canvas Type</span>
-              <div className="grid grid-cols-2 border border-[#32343A] rounded-[3px] bg-[#141517] p-0.5 w-44">
+              <span className="text-[#C4C9D6] font-medium">Canvas Type</span>
+              <div className="grid grid-cols-2 rounded-full bg-[#11131A] p-1 ring-1 ring-white/8 w-44">
                 <button
                   type="button"
                   onClick={() => setType('pixel')}
-                  className={`py-1.5 text-xs font-medium rounded-[2px] transition-colors cursor-pointer ${
-                    type === 'pixel' ? 'bg-[#34373E] text-white' : 'text-[#9CA3AF] hover:text-white'
+                  className={`m3-motion py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
+                    type === 'pixel' ? 'bg-[#244075] text-[#D6E3FF]' : 'text-[#9CA4BA] hover:text-white'
                   }`}
                 >
                   Pixel
@@ -148,8 +148,8 @@ export function CanvasSizeModal({
                 <button
                   type="button"
                   onClick={() => setType('smooth')}
-                  className={`py-1.5 text-xs font-medium rounded-[2px] transition-colors cursor-pointer ${
-                    type === 'smooth' ? 'bg-[#34373E] text-white' : 'text-[#9CA3AF] hover:text-white'
+                  className={`m3-motion py-1.5 text-xs font-semibold rounded-full cursor-pointer ${
+                    type === 'smooth' ? 'bg-[#244075] text-[#D6E3FF]' : 'text-[#9CA4BA] hover:text-white'
                   }`}
                 >
                   Smooth
@@ -158,14 +158,14 @@ export function CanvasSizeModal({
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <label htmlFor="canvas-size-select" className="text-[#D1D5DB] font-medium">
+              <label htmlFor="canvas-size-select" className="text-[#C4C9D6] font-medium">
                 Size
               </label>
               <select
                 id="canvas-size-select"
                 value={size}
                 onChange={(e) => setSize(Number(e.target.value))}
-                className="w-44 px-2.5 py-1.5 bg-[#141517] border border-[#32343A] rounded-[3px] text-xs text-white font-mono focus:outline-none focus:border-[#9CA3AF]"
+                className="w-44 px-3 py-2 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-[#A8C7FA]"
               >
                 {SIZE_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -176,9 +176,9 @@ export function CanvasSizeModal({
             </div>
 
             <div className="flex items-center justify-between gap-4">
-              <span className="text-[#D1D5DB] font-medium">Grid Cells</span>
+              <span className="text-[#C4C9D6] font-medium">Grid Cells</span>
               <div className="flex items-center gap-2 w-44">
-                <label htmlFor="cells-x" className="text-[#8B93A1] font-mono">
+                <label htmlFor="cells-x" className="text-[#9CA4BA] font-mono">
                   X
                 </label>
                 <input
@@ -188,9 +188,9 @@ export function CanvasSizeModal({
                   max={8}
                   value={cellsX}
                   onChange={(e) => setCellsX(Number(e.target.value))}
-                  className="w-full px-2 py-1.5 bg-[#141517] border border-[#32343A] rounded-[3px] text-xs text-white font-mono tabular-nums text-center focus:outline-none focus:border-[#9CA3AF]"
+                  className="w-full px-2 py-2 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white font-mono tabular-nums text-center focus:outline-none focus:border-[#A8C7FA]"
                 />
-                <label htmlFor="cells-y" className="text-[#8B93A1] font-mono">
+                <label htmlFor="cells-y" className="text-[#9CA4BA] font-mono">
                   Y
                 </label>
                 <input
@@ -200,7 +200,7 @@ export function CanvasSizeModal({
                   max={8}
                   value={cellsY}
                   onChange={(e) => setCellsY(Number(e.target.value))}
-                  className="w-full px-2 py-1.5 bg-[#141517] border border-[#32343A] rounded-[3px] text-xs text-white font-mono tabular-nums text-center focus:outline-none focus:border-[#9CA3AF]"
+                  className="w-full px-2 py-2 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white font-mono tabular-nums text-center focus:outline-none focus:border-[#A8C7FA]"
                 />
               </div>
             </div>
@@ -216,7 +216,7 @@ export function CanvasSizeModal({
                 cellsY: clampedY,
               })
             }
-            className="w-full h-9 bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold rounded-[3px] transition-colors cursor-pointer"
+            className="m3-motion m3-press w-full h-10 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer"
           >
             Confirm
           </button>

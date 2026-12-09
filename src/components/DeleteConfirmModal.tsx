@@ -21,7 +21,7 @@ export function DeleteConfirmModal({ project, onCancel, onConfirm }: DeleteConfi
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="delete-project-title"
@@ -29,30 +29,30 @@ export function DeleteConfirmModal({ project, onCancel, onConfirm }: DeleteConfi
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div className="w-full max-w-sm bg-[#1F2023] border border-[#34363C] rounded-[4px] overflow-hidden">
-        <div className="px-4 py-3 bg-[#24262A] border-b border-[#32343A]">
-          <h2 id="delete-project-title" className="text-sm font-semibold text-[#F3F4F6]">
+      <div className="w-full max-w-sm bg-[#171A23] ring-1 ring-white/10 rounded-[28px] overflow-hidden shadow-2xl">
+        <div className="px-5 py-4 bg-[#1E222E]/70 border-b border-white/6">
+          <h2 id="delete-project-title" className="font-display text-base font-semibold text-white tracking-tight">
             Delete Project
           </h2>
         </div>
 
-        <div className="p-4 space-y-4">
-          <p className="text-xs text-[#D1D5DB] leading-relaxed">
+        <div className="p-5 space-y-5">
+          <p className="text-xs text-[#C4C9D6] leading-relaxed">
             Are you sure you want to remove <span className="font-semibold text-white">{project.name}</span> from your project list?
           </p>
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onCancel}
-              className="min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-[#D1D5DB] hover:text-white bg-[#282A2F] hover:bg-[#32353B] border border-[#383B42] rounded-[3px] transition-colors cursor-pointer"
+              className="m3-motion m3-press h-9 px-4 text-xs font-medium text-[#DAE2F9] hover:text-white bg-[#262B3A] hover:bg-[#303749] rounded-full cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={() => onConfirm(project.id)}
-              className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-[3px] transition-colors cursor-pointer"
+              className="m3-motion m3-press h-9 px-4 text-xs font-semibold text-[#FFDAD6] bg-[#93000A] hover:bg-[#B91C1C] rounded-full cursor-pointer"
             >
               Delete
             </button>

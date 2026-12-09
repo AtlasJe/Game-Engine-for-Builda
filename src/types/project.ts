@@ -1,58 +1,37 @@
 import type {
   CharacterConfig,
+  ChildObjectAttachment,
   CollisionBoxConfig,
+  CustomComponentDefinition,
   HitboxConfig,
   ObjectAnimationsConfig,
-  ObjectAssetType,
+  ObjectComponentInstance,
+  ObjectLocalAttribute,
   ObjectScript,
+  ObjectTeam,
+  ObjectType,
+  TextureFitMode,
 } from './asset';
 
 export type TextureFilter = 'nearest' | 'linear';
 
-export interface MapLayer {
+export type GameOrientation = 'responsive' | 'landscape' | 'portrait';
+
+export type GameResolution = 'low' | 'medium' | 'high';
+
+export type MapCameraMode = 'follow-main' | 'static' | 'drag';
+
+export type ProjectFilter = 'all' | 'pinned';
+
+export type SortOrder = 'recent' | 'name';
+
+export interface GameTeam {
   id: string;
   name: string;
-  visible: boolean;
-  opacity: number;
-  locked?: boolean;
+  color: string;
 }
 
-export type GameUiElementType =
-  | 'joystick'
-  | 'move-button'
-  | 'jump-button'
-  | 'button'
-  | 'decoration';
-
-export type UiMoveDirection = 'up' | 'down' | 'left' | 'right';
-
-export interface GameUiElement {
-  id: string;
-  type: GameUiElementType;
-  name: string;
-  /** Center X position as percentage (0..100) of game viewport width */
-  x: number;
-  /** Center Y position as percentage (0..100) of game viewport height */
-  y: number;
-  width: number;
-  height: number;
-  opacity: number;
-  direction?: UiMoveDirection;
-  label?: string;
-  spriteAssetId?: string;
-  backgroundColor?: string;
-  /** Allows UI decoration elements to register touch/press detection for scripts */
-  detectTouch?: boolean;
-  scripts?: ObjectScript[];
-}
-
-export interface GameUiLayout {
-  id: string;
-  name: string;
-  elements: GameUiElement[];
-}
-
-export interface PcKeyBindings {
+export interface PcControlsConfig {
   left: string;
   right: string;
   up: string;
@@ -61,22 +40,47 @@ export interface PcKeyBindings {
   alsoUseArrowKeys: boolean;
 }
 
-export type MobileUiVisibility = 'always' | 'touch-only' | 'hidden';
+export type PcKeyBindings = PcControlsConfig;
+
+export type MobileUiVisibility = 'touch-only' | 'always' | 'hidden';
 
 export interface MobileControlsConfig {
-  uiVisibility: MobileUiVisibility;
+  visibility: MobileUiVisibility;
+  buttonSize: number;
+  opacity: number;
+}
+
+export interface MapLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked?: boolean;
+  opacity: number;
+  parallaxX?: number;
+  parallaxY?: number;
 }
 
 export interface MapPlacementOverride {
   name?: string;
-  objectType?: ObjectAssetType;
-  /** string = custom drawing id, null = explicitly cleared, undefined = inherit from global */
+  objectType?: ObjectType;
   spriteAssetId?: string | null;
+  width?: number;
+  height?: number;
+  description?: string;
+  tintColor?: string;
+  opacity?: number;
+  textureFit?: TextureFitMode;
+  team?: ObjectTeam;
+  enabled?: boolean;
+  blockBullets?: boolean;
+  childObjects?: ChildObjectAttachment[];
+  components?: ObjectComponentInstance[];
   characterConfig?: CharacterConfig;
   collisionBox?: CollisionBoxConfig;
   hitboxes?: HitboxConfig[];
   scripts?: ObjectScript[];
   animations?: ObjectAnimationsConfig;
+  localAttributes?: ObjectLocalAttribute[];
 }
 
 export interface MapPlacement {
@@ -85,31 +89,49 @@ export interface MapPlacement {
   layerId: string;
   x: number;
   y: number;
-  width: number;
-  height: number;
+  width?: number;
+  height?: number;
+  snapToGrid?: boolean;
   override?: MapPlacementOverride;
 }
 
-export type MapCameraMode = 'follow-main' | 'static' | 'drag';
+export type GameUiElementType =
+  | 'joystick'
+  | 'move-button'
+  | 'jump-button'
+  | 'interact-button'
+  | 'button'
+  | 'text'
+  | 'decoration';
 
-export interface GameMap {
+export type UiMoveDirection = 'left' | 'right' | 'up' | 'down';
+
+export type UiTextAlign = 'left' | 'center' | 'right';
+
+export interface GameUiElement {
   id: string;
+  type: GameUiElementType;
   name: string;
-  isStart: boolean;
   x: number;
   y: number;
-  backgroundColor: string;
-  gridSize: number;
-  gridCols: number;
-  gridRows: number;
-  cameraZoom?: number;
-  cameraMode?: MapCameraMode;
-  cameraFocusX?: number;
-  cameraFocusY?: number;
-  mainActorPlacementId?: string | null;
-  layers: MapLayer[];
-  placements: MapPlacement[];
-  createdAt: string;
+  width: number;
+  height: number;
+  opacity: number;
+  direction?: UiMoveDirection;
+  label?: string;
+  fontSize?: number;
+  textAlign?: UiTextAlign;
+  textColor?: string;
+  backgroundColor?: string;
+  spriteAssetId?: string;
+  detectTouch?: boolean;
+  scripts?: ObjectScript[];
+}
+
+export interface GameUiLayout {
+  id: string;
+  name: string;
+  elements: GameUiElement[];
 }
 
 export type VariableValueType =
@@ -126,13 +148,18 @@ export interface CoordinatesValue {
 
 export type VariableValue = number | string | CoordinatesValue;
 
+export interface GameVariableGroup {
+  id: string;
+  name: string;
+}
+
 export interface GameVariable {
   id: string;
   name: string;
   type: VariableValueType;
   value: VariableValue;
-  /** When true, exported Builda builds sync this variable with Builda.privateKV cloud storage */
   savePermanently: boolean;
+  groupId?: string;
 }
 
 export interface VariableTableColumn {
@@ -149,30 +176,59 @@ export interface VariableTableRow {
 export interface GameVariableTable {
   id: string;
   name: string;
-  /** When true, exported Builda builds sync this table with Builda.privateKV cloud storage */
   savePermanently: boolean;
+  groupId?: string;
   columns: VariableTableColumn[];
   rows: VariableTableRow[];
+}
+
+export interface GameMap {
+  id: string;
+  name: string;
+  isStart: boolean;
+  x?: number;
+  y?: number;
+  gridSize: number;
+  gridCols: number;
+  gridRows: number;
+  backgroundColor: string;
+  cameraConstrained: boolean;
+  cameraMode?: MapCameraMode;
+  cameraZoom?: number;
+  cameraFocusX?: number;
+  cameraFocusY?: number;
+  mirrorMode?: boolean;
+  physicsEnabled?: boolean;
+  resetOnExit?: boolean;
+  components?: ObjectComponentInstance[];
+  scripts?: ObjectScript[];
+  mainActorPlacementId?: string | null;
+  layers: MapLayer[];
+  placements: MapPlacement[];
+  createdAt?: string;
 }
 
 export interface GameProject {
   id: string;
   name: string;
   description: string;
-  textureFilter: TextureFilter;
   logoDataUrl?: string;
+  textureFilter: TextureFilter;
+  orientation: GameOrientation;
+  resolution?: GameResolution;
+  pcControls: PcControlsConfig;
+  mobileControls: MobileControlsConfig;
+  teams: GameTeam[];
   maps: GameMap[];
   uiLayouts: GameUiLayout[];
   activeUiLayoutId: string;
-  pcControls: PcKeyBindings;
-  mobileControls: MobileControlsConfig;
+  variableGroups?: GameVariableGroup[];
   variables?: GameVariable[];
   variableTables?: GameVariableTable[];
-  pinned: boolean;
-  createdAt: string;
+  /** @deprecated Legacy compat only */
+  customComponents?: CustomComponentDefinition[];
+  pinned?: boolean;
   lastOpenedAt: string;
+  createdAt: string;
+  updatedAt?: string;
 }
-
-export type ProjectFilter = 'all' | 'pinned';
-
-export type SortOrder = 'recent' | 'name';

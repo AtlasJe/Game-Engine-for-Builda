@@ -1,20 +1,36 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Copy, FolderOpen, Pin, Play, Plus, Search, Settings, Trash2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Copy,
+  Download,
+  FolderOpen,
+  Lock,
+  Pin,
+  Play,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { AssetManagerModal } from './components/AssetManagerModal';
-import { BuildaExportModal } from './components/BuildaExportModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ProjectSettingsModal } from './components/ProjectSettingsModal';
 import { ProjectThumbnail } from './components/ProjectThumbnail';
 import { ProjectViewport } from './components/ProjectViewport';
-import type { UniversalAsset } from './types/asset';
+import type { CustomComponentDefinition, UniversalAsset } from './types/asset';
 import type {
   GameMap,
+  GameOrientation,
   GameProject,
+  GameTeam,
   GameUiLayout,
   GameVariable,
+  GameVariableGroup,
   GameVariableTable,
   MapCameraMode,
+  MapLayer,
   MapPlacementOverride,
   MobileControlsConfig,
   PcKeyBindings,
@@ -24,7 +40,21 @@ import type {
 } from './types/project';
 import { normalizeObjectAnimations } from './utils/animations';
 import { deleteUniversalAsset, loadUniversalAssets, saveUniversalAsset } from './utils/assetStorage';
-import { normalizeCollisionBox, normalizeHitboxes } from './utils/objects';
+import {
+  normalizeComponents,
+  normalizeCustomComponentDefinitions,
+} from './utils/components';
+import {
+  normalizeChildObjects,
+  normalizeCollisionBox,
+  normalizeGameTeams,
+  normalizeHitboxes,
+  normalizeLocalAttributes,
+} from './utils/objects';
+import {
+  downloadProjectExportFile,
+  parseImportedProjectText,
+} from './utils/projectIo';
 import { normalizeObjectScripts } from './utils/scripts';
 import {
   DEFAULT_MOBILE_CONTROLS,
@@ -34,13 +64,25 @@ import {
   normalizePcControls,
   normalizeUiLayouts,
 } from './utils/ui';
-import { normalizeVariables, normalizeVariableTables } from './utils/variables';
+import {
+  normalizeVariableTables,
+  reconcileVariableSets,
+} from './utils/variables';
 
 const STORAGE_KEY = 'forja_engine_projects_v1';
 const LEGACY_DEFAULT_IDS = new Set(['proj-plataformas-base', 'proj-espacio-3d']);
 
-function createDefaultMapLayers() {
-  return [{ id: 'layer-1', name: 'Layer 1', visible: true, opacity: 1 }];
+function createDefaultMapLayers(): MapLayer[] {
+  return [
+    {
+      id: 'layer-1',
+      name: 'Layer 1',
+      visible: true,
+      opacity: 1,
+      parallaxX: 1,
+      parallaxY: 1,
+    },
+  ];
 }
 
 function createDefaultMap(createdAt: string): GameMap {
@@ -58,9 +100,14 @@ function createDefaultMap(createdAt: string): GameMap {
     cameraMode: 'follow-main',
     cameraFocusX: 320,
     cameraFocusY: 240,
+    cameraConstrained: true,
+    resetOnExit: false,
+    mirrorMode: false,
     mainActorPlacementId: null,
     layers: createDefaultMapLayers(),
     placements: [],
+    scripts: [],
+    components: [],
     createdAt,
   };
 }
@@ -119,6 +166,9 @@ function loadStoredProjects(): GameProject[] {
                     typeof m.cameraFocusY === 'number' && Number.isFinite(m.cameraFocusY)
                       ? m.cameraFocusY
                       : undefined,
+                  cameraConstrained: m.cameraConstrained !== false,
+                  resetOnExit: Boolean(m.resetOnExit),
+                  mirrorMode: Boolean(m.mirrorMode),
                   mainActorPlacementId:
                     typeof m.mainActorPlacementId === 'string' && m.mainActorPlacementId
                       ? m.mainActorPlacementId
@@ -134,9 +184,19 @@ function loadStoredProjects(): GameProject[] {
                               ? Math.max(0, Math.min(1, l.opacity))
                               : 1,
                           locked: Boolean(l?.locked),
+                          parallaxX:
+                            typeof l?.parallaxX === 'number' && Number.isFinite(l.parallaxX)
+                              ? Math.max(0, Math.min(3, Math.round(l.parallaxX * 100) / 100))
+                              : 1,
+                          parallaxY:
+                            typeof l?.parallaxY === 'number' && Number.isFinite(l.parallaxY)
+                              ? Math.max(0, Math.min(3, Math.round(l.parallaxY * 100) / 100))
+                              : 1,
                         }))
                       : createDefaultMapLayers(),
                   placements: Array.isArray(m.placements) ? m.placements : [],
+                  scripts: normalizeObjectScripts(m.scripts),
+                  components: normalizeComponents(m.components),
                   createdAt: String(m.createdAt ?? createdAt),
                 }))
               : [createDefaultMap(createdAt)];
@@ -145,9 +205,19 @@ function loadStoredProjects(): GameProject[] {
             maps[0] = { ...maps[0], isStart: true };
           }
 
-          const { uiLayouts, activeUiLayoutId } = normalizeUiLayouts(
-            p.uiLayouts,
-            p.activeUiLayoutId
+          const uiLayouts = normalizeUiLayouts(p.uiLayouts);
+          const activeUiLayoutId = uiLayouts.some((l) => l.id === p.activeUiLayoutId)
+            ? String(p.activeUiLayoutId)
+            : uiLayouts[0]?.id ?? '';
+
+          const orientation: GameOrientation =
+            p.orientation === 'landscape' || p.orientation === 'portrait'
+              ? p.orientation
+              : 'responsive';
+
+          const { groups: variableGroups, variables } = reconcileVariableSets(
+            p.variableGroups,
+            p.variables
           );
 
           return {
@@ -155,14 +225,18 @@ function loadStoredProjects(): GameProject[] {
             name: String(p.name ?? 'Project'),
             description: String(p.description ?? ''),
             textureFilter: filter,
+            orientation,
             logoDataUrl: typeof p.logoDataUrl === 'string' ? p.logoDataUrl : undefined,
             maps,
             uiLayouts,
             activeUiLayoutId,
             pcControls: normalizePcControls(p.pcControls),
             mobileControls: normalizeMobileControls(p.mobileControls),
-            variables: normalizeVariables(p.variables),
+            variableGroups,
+            variables,
             variableTables: normalizeVariableTables(p.variableTables),
+            teams: normalizeGameTeams(p.teams),
+            customComponents: normalizeCustomComponentDefinitions(p.customComponents),
             pinned: Boolean(p.pinned),
             createdAt,
             lastOpenedAt: String(p.lastOpenedAt ?? createdAt),
@@ -215,10 +289,14 @@ export default function App() {
   const [sortOrder, setSortOrder] = useState<SortOrder>('recent');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
-  const [exportProjectId, setExportProjectId] = useState<string | null>(null);
   const [projectToDelete, setProjectToDelete] = useState<GameProject | null>(null);
   const [universalAssets, setUniversalAssets] = useState<UniversalAsset[]>([]);
   const [isAssetManagerOpen, setIsAssetManagerOpen] = useState(false);
+  const [importNotice, setImportNotice] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     loadUniversalAssets().then(setUniversalAssets);
@@ -294,11 +372,6 @@ export default function App() {
     [projects, settingsProjectId]
   );
 
-  const exportProject = useMemo(
-    () => projects.find((p) => p.id === exportProjectId) ?? null,
-    [projects, exportProjectId]
-  );
-
   const filteredProjects = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
@@ -345,20 +418,25 @@ export default function App() {
     logoDataUrl?: string;
   }) => {
     const nowIso = new Date().toISOString();
-    const { uiLayouts, activeUiLayoutId } = createDefaultUiLayouts();
+    const uiLayouts = createDefaultUiLayouts();
+    const activeUiLayoutId = uiLayouts[0]?.id ?? '';
     const newProject: GameProject = {
       id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name: input.name,
       description: input.description,
       textureFilter: input.textureFilter,
+      orientation: 'responsive',
       logoDataUrl: input.logoDataUrl,
       maps: [createDefaultMap(nowIso)],
       uiLayouts,
       activeUiLayoutId,
       pcControls: { ...DEFAULT_PC_CONTROLS },
       mobileControls: { ...DEFAULT_MOBILE_CONTROLS },
+      variableGroups: [],
       variables: [],
       variableTables: [],
+      teams: [],
+      customComponents: [],
       pinned: false,
       createdAt: nowIso,
       lastOpenedAt: nowIso,
@@ -374,15 +452,23 @@ export default function App() {
     (
       projectId: string,
       variables: GameVariable[],
-      variableTables: GameVariableTable[]
+      variableTables: GameVariableTable[],
+      variableGroups: GameVariableGroup[]
     ) => {
+      const reconciled = reconcileVariableSets(variableGroups, variables);
+      const validGroupIds = new Set(reconciled.groups.map((g) => g.id));
+      const normalizedTables = normalizeVariableTables(variableTables).map((t) => ({
+        ...t,
+        groupId: t.groupId && validGroupIds.has(t.groupId) ? t.groupId : undefined,
+      }));
       setProjects((prev) =>
         prev.map((p) =>
           p.id === projectId
             ? {
                 ...p,
-                variables: normalizeVariables(variables),
-                variableTables: normalizeVariableTables(variableTables),
+                variableGroups: reconciled.groups,
+                variables: reconciled.variables,
+                variableTables: normalizedTables,
               }
             : p
         )
@@ -391,19 +477,56 @@ export default function App() {
     []
   );
 
+  const handleImportProjectChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = parseImportedProjectText(text);
+      if (imported.assets.length > 0) {
+        await Promise.all(imported.assets.map((asset) => saveUniversalAsset(asset)));
+        setUniversalAssets((prev) => {
+          const next = [...imported.assets, ...prev];
+          return next.sort(
+            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          );
+        });
+      }
+      setProjects((prev) => [imported.project, ...prev]);
+      setSelectedProjectId(imported.project.id);
+      setImportNotice({
+        kind: 'ok',
+        text: `Imported "${imported.project.name}" (${imported.project.maps.length} ${
+          imported.project.maps.length === 1 ? 'map' : 'maps'
+        }, ${imported.assets.length} ${
+          imported.assets.length === 1 ? 'asset' : 'assets'
+        }).`,
+      });
+    } catch (err) {
+      setImportNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to import project file.',
+      });
+    }
+  };
+
   const handleSaveProjectSettings = (
     projectId: string,
     updates: {
       name: string;
       description: string;
       textureFilter: TextureFilter;
+      orientation?: GameOrientation;
       logoDataUrl?: string;
       uiLayouts: GameUiLayout[];
       activeUiLayoutId: string;
       pcControls: PcKeyBindings;
       mobileControls: MobileControlsConfig;
+      variableGroups?: GameVariableGroup[];
       variables?: GameVariable[];
       variableTables?: GameVariableTable[];
+      teams?: GameTeam[];
     }
   ) => {
     setProjects((prev) =>
@@ -414,14 +537,21 @@ export default function App() {
               name: updates.name,
               description: updates.description,
               textureFilter: updates.textureFilter,
+              orientation: updates.orientation ?? p.orientation ?? 'responsive',
               logoDataUrl: updates.logoDataUrl,
               uiLayouts: updates.uiLayouts,
               activeUiLayoutId: updates.activeUiLayoutId,
               pcControls: updates.pcControls,
               mobileControls: updates.mobileControls,
+              ...(updates.variableGroups !== undefined
+                ? { variableGroups: updates.variableGroups }
+                : {}),
               ...(updates.variables !== undefined ? { variables: updates.variables } : {}),
               ...(updates.variableTables !== undefined
                 ? { variableTables: updates.variableTables }
+                : {}),
+              ...(updates.teams !== undefined
+                ? { teams: normalizeGameTeams(updates.teams) }
                 : {}),
             }
           : p
@@ -429,6 +559,27 @@ export default function App() {
     );
     setSettingsProjectId(null);
   };
+
+  const handleUpdateProjectTeams = useCallback(
+    (projectId: string, teams: GameTeam[]) => {
+      const normalized = normalizeGameTeams(teams);
+      setProjects((prev) =>
+        prev.map((p) => (p.id === projectId ? { ...p, teams: normalized } : p))
+      );
+    },
+    []
+  );
+
+  const handleUpdateProjectUiLayouts = useCallback(
+    (projectId: string, uiLayouts: GameUiLayout[], activeUiLayoutId: string) => {
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === projectId ? { ...p, uiLayouts, activeUiLayoutId } : p
+        )
+      );
+    },
+    []
+  );
 
   const handleAddMap = (
     projectId: string,
@@ -453,9 +604,14 @@ export default function App() {
       cameraMode: 'follow-main',
       cameraFocusX: Math.round((gridCols * 32) / 2),
       cameraFocusY: Math.round((gridRows * 32) / 2),
+      cameraConstrained: true,
+      resetOnExit: false,
+      mirrorMode: false,
       mainActorPlacementId: null,
       layers: createDefaultMapLayers(),
       placements: [],
+      scripts: [],
+      components: [],
       createdAt: nowIso,
     };
     setProjects((prev) =>
@@ -490,6 +646,11 @@ export default function App() {
       cameraFocusX?: number;
       cameraFocusY?: number;
       mainActorPlacementId?: string | null;
+      cameraConstrained?: boolean;
+      resetOnExit?: boolean;
+      mirrorMode?: boolean;
+      scripts?: GameMap['scripts'];
+      components?: GameMap['components'];
     }
   ) => {
     setProjects((prev) =>
@@ -524,6 +685,26 @@ export default function App() {
                   updates.mainActorPlacementId !== undefined
                     ? updates.mainActorPlacementId
                     : m.mainActorPlacementId,
+                cameraConstrained:
+                  typeof updates.cameraConstrained === 'boolean'
+                    ? updates.cameraConstrained
+                    : m.cameraConstrained,
+                resetOnExit:
+                  typeof updates.resetOnExit === 'boolean'
+                    ? updates.resetOnExit
+                    : m.resetOnExit,
+                mirrorMode:
+                  typeof updates.mirrorMode === 'boolean'
+                    ? updates.mirrorMode
+                    : m.mirrorMode,
+                scripts:
+                  updates.scripts !== undefined
+                    ? normalizeObjectScripts(updates.scripts)
+                    : m.scripts,
+                components:
+                  updates.components !== undefined
+                    ? normalizeComponents(updates.components)
+                    : m.components,
               };
             }
             return updates.isStart ? { ...m, isStart: false } : m;
@@ -549,6 +730,11 @@ export default function App() {
           | 'cameraFocusX'
           | 'cameraFocusY'
           | 'mainActorPlacementId'
+          | 'cameraConstrained'
+          | 'resetOnExit'
+          | 'mirrorMode'
+          | 'scripts'
+          | 'components'
           | 'layers'
           | 'placements'
         >
@@ -565,6 +751,20 @@ export default function App() {
               }
             : p
         )
+      );
+    },
+    []
+  );
+
+  const handleSaveCustomComponent = useCallback(
+    (projectId: string, def: CustomComponentDefinition) => {
+      setProjects((prev) =>
+        prev.map((p) => {
+          if (p.id !== projectId) return p;
+          const existing = p.customComponents ?? [];
+          const next = [def, ...existing.filter((d) => d.id !== def.id)];
+          return { ...p, customComponents: next };
+        })
       );
     },
     []
@@ -599,11 +799,19 @@ export default function App() {
         ...m,
         id: `map-${Date.now()}-${idx}`,
         layers: m.layers.map((l) => ({ ...l })),
+        scripts: m.scripts ? normalizeObjectScripts(m.scripts) : undefined,
+        components: m.components ? normalizeComponents(m.components) : undefined,
         placements: m.placements.map((pl) => ({
           ...pl,
           override: pl.override
             ? {
                 ...pl.override,
+                childObjects: pl.override.childObjects
+                  ? normalizeChildObjects(pl.override.childObjects)
+                  : undefined,
+                components: pl.override.components
+                  ? normalizeComponents(pl.override.components)
+                  : undefined,
                 characterConfig: pl.override.characterConfig
                   ? { ...pl.override.characterConfig }
                   : undefined,
@@ -613,30 +821,41 @@ export default function App() {
                 hitboxes: pl.override.hitboxes
                   ? normalizeHitboxes(pl.override.hitboxes)
                   : undefined,
-                scripts: pl.override.scripts
-                  ? normalizeObjectScripts(pl.override.scripts)
-                  : undefined,
-                animations: pl.override.animations
-                  ? normalizeObjectAnimations(
-                      pl.override.animations,
-                      pl.override.objectType ?? 'block'
-                    )
-                  : undefined,
-              }
-            : undefined,
+                  scripts: pl.override.scripts
+                    ? normalizeObjectScripts(pl.override.scripts)
+                    : undefined,
+                  localAttributes: pl.override.localAttributes
+                    ? normalizeLocalAttributes(pl.override.localAttributes)
+                    : undefined,
+                  animations: pl.override.animations
+                    ? normalizeObjectAnimations(
+                        pl.override.animations,
+                        pl.override.objectType ?? 'block'
+                      )
+                    : undefined,
+                }
+              : undefined,
+          })),
         })),
-      })),
-      uiLayouts: project.uiLayouts.map((layout) => ({
-        ...layout,
-        elements: layout.elements.map((el) => ({
-          ...el,
-          scripts: el.scripts ? normalizeObjectScripts(el.scripts) : undefined,
+        uiLayouts: project.uiLayouts.map((layout) => ({
+          ...layout,
+          elements: layout.elements.map((el) => ({
+            ...el,
+            scripts: el.scripts ? normalizeObjectScripts(el.scripts) : undefined,
+          })),
         })),
-      })),
-      pcControls: { ...project.pcControls },
-      mobileControls: { ...project.mobileControls },
-      variables: normalizeVariables(project.variables),
-      variableTables: normalizeVariableTables(project.variableTables),
+        pcControls: { ...project.pcControls },
+        mobileControls: { ...project.mobileControls },
+        ...(() => {
+          const reconciled = reconcileVariableSets(project.variableGroups, project.variables);
+          return {
+            variableGroups: reconciled.groups,
+            variables: reconciled.variables,
+          };
+        })(),
+        variableTables: normalizeVariableTables(project.variableTables),
+        teams: normalizeGameTeams(project.teams),
+        customComponents: normalizeCustomComponentDefinitions(project.customComponents),
       pinned: false,
       createdAt: nowIso,
       lastOpenedAt: nowIso,
@@ -694,6 +913,21 @@ export default function App() {
                   objectType: effectiveType,
                   spriteAssetId:
                     'spriteAssetId' in ov ? ov.spriteAssetId : target.spriteAssetId ?? null,
+                  description: ov.description ?? target.description,
+                  tintColor: ov.tintColor ?? target.tintColor,
+                  opacity: ov.opacity ?? target.opacity,
+                  textureFit: ov.textureFit ?? target.textureFit,
+                  team: ov.team ?? target.team,
+                  enabled: ov.enabled ?? target.enabled,
+                  blockBullets: ov.blockBullets ?? target.blockBullets,
+                  childObjects:
+                    ov.childObjects ?? target.childObjects
+                      ? normalizeChildObjects(ov.childObjects ?? target.childObjects)
+                      : undefined,
+                  components:
+                    ov.components ?? target.components
+                      ? normalizeComponents(ov.components ?? target.components)
+                      : undefined,
                   characterConfig:
                     ov.characterConfig ?? target.characterConfig
                       ? { ...(ov.characterConfig ?? target.characterConfig)! }
@@ -709,6 +943,10 @@ export default function App() {
                   scripts:
                     ov.scripts ?? target.scripts
                       ? normalizeObjectScripts(ov.scripts ?? target.scripts)
+                      : undefined,
+                  localAttributes:
+                    ov.localAttributes ?? target.localAttributes
+                      ? normalizeLocalAttributes(ov.localAttributes ?? target.localAttributes)
                       : undefined,
                   animations:
                     ov.animations ?? target.animations
@@ -744,8 +982,22 @@ export default function App() {
           onOpenProjectSettings={() => setSettingsProjectId(activeProject.id)}
           onSaveAsset={handleSaveUniversalAsset}
           onDeleteAsset={handleDeleteUniversalAsset}
-          onUpdateVariables={(variables, variableTables) =>
-            handleUpdateProjectVariables(activeProject.id, variables, variableTables)
+          onSaveCustomComponent={(def) =>
+            handleSaveCustomComponent(activeProject.id, def)
+          }
+          onUpdateVariables={(variables, variableTables, variableGroups) =>
+            handleUpdateProjectVariables(
+              activeProject.id,
+              variables,
+              variableTables,
+              variableGroups
+            )
+          }
+          onUpdateUiLayouts={(uiLayouts, activeUiLayoutId) =>
+            handleUpdateProjectUiLayouts(activeProject.id, uiLayouts, activeUiLayoutId)
+          }
+          onUpdateTeams={(teams) =>
+            handleUpdateProjectTeams(activeProject.id, teams)
           }
           onAddMap={(name, x, y, cols, rows) =>
             handleAddMap(activeProject.id, name, x, y, cols, rows)
@@ -760,32 +1012,33 @@ export default function App() {
           onDeleteMap={(mapId) => handleDeleteMap(activeProject.id, mapId)}
         />
       ) : (
-        <div className="min-h-screen flex flex-col bg-[#18191B] text-[#E5E7EB]">
-          <header className="h-12 px-4 sm:px-5 bg-[#1F2023] border-b border-[#2D2F34] flex items-center justify-between gap-8 shrink-0">
-            <span className="text-sm font-semibold tracking-tight text-white whitespace-nowrap shrink-0">
+        <div className="min-h-screen flex flex-col bg-[#11131A] text-[#E4E6F0]">
+          <header className="h-14 px-5 sm:px-6 bg-[#171A23] border-b border-white/8 flex items-center justify-between gap-8 shrink-0">
+            <span className="font-display text-base font-bold tracking-tight text-[#E4E6F0] whitespace-nowrap shrink-0">
               Forja
             </span>
 
-            <span className="text-xs text-[#9CA3AF] whitespace-nowrap">
-              Projects (<span className="font-mono tabular-nums text-[#E5E7EB]">{projects.length}</span>)
+            <span className="text-xs text-[#9CA4BA] whitespace-nowrap">
+              Projects <span aria-hidden="true">·</span>{' '}
+              <span className="font-mono tabular-nums text-[#E4E6F0]">{projects.length}</span>
             </span>
 
             <button
               type="button"
               onClick={() => setIsCreateModalOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8 px-3 bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold rounded-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="m3-motion m3-press inline-flex items-center gap-2 h-9 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full shadow-sm whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
             >
-              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>New Project</span>
             </button>
           </header>
 
           <div className="flex-1 flex flex-col min-h-0">
-            <div className="px-4 sm:px-5 py-2.5 bg-[#1B1C1F] border-b border-[#2A2C31] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative w-full sm:w-64">
+            <div className="px-5 sm:px-6 py-3 bg-[#141720] border-b border-white/6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative w-full sm:w-68">
                   <Search
-                    className="w-3.5 h-3.5 text-[#8B93A1] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-[#9CA4BA] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -794,12 +1047,12 @@ export default function App() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Filter projects..."
                     aria-label="Filter projects"
-                    className="w-full h-8 pl-8 pr-2.5 bg-[#141517] border border-[#2E3036] rounded-[3px] text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#9CA3AF]"
+                    className="m3-motion w-full h-9 pl-10 pr-3.5 bg-[#1E222E] hover:bg-[#232836] focus:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] placeholder:text-[#7D859B] focus:outline-none"
                   />
                 </div>
 
                 <div
-                  className="flex items-center border border-[#2E3036] rounded-[3px] bg-[#141517] p-0.5"
+                  className="flex items-center bg-[#1E222E] rounded-full p-1 gap-0.5"
                   role="group"
                   aria-label="Filter projects"
                 >
@@ -813,10 +1066,10 @@ export default function App() {
                       key={tab.id}
                       type="button"
                       onClick={() => setProjectFilter(tab.id)}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-[2px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`m3-motion px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer ${
                         projectFilter === tab.id
-                          ? 'bg-[#2E3138] text-white'
-                          : 'text-[#9CA3AF] hover:text-white'
+                          ? 'bg-[#244075] text-[#D6E3FF]'
+                          : 'text-[#9CA4BA] hover:text-[#E4E6F0]'
                       }`}
                     >
                       {tab.label}
@@ -825,24 +1078,41 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,.forja.json,application/json"
+                  onChange={(e) => void handleImportProjectChange(e)}
+                  className="hidden"
+                  aria-label="Import project file"
+                />
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#1E222E] hover:bg-[#262B3A] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Import</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setIsAssetManagerOpen(true)}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 bg-[#141517] hover:bg-[#24262C] border border-[#2E3036] rounded-[3px] text-xs font-medium text-[#E5E7EB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#2F374B] hover:bg-[#384259] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Assets ({universalAssets.length})</span>
+                  <span className="tabular-nums">Assets ({universalAssets.length})</span>
                 </button>
 
-                <label htmlFor="sort-select" className="text-xs text-[#9CA3AF] whitespace-nowrap">
+                <label htmlFor="sort-select" className="text-xs text-[#9CA4BA] whitespace-nowrap pl-1">
                   Sort:
                 </label>
                 <select
                   id="sort-select"
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                  className="h-8 px-2.5 bg-[#141517] border border-[#2E3036] rounded-[3px] text-xs text-[#E5E7EB] focus:outline-none focus:border-[#9CA3AF]"
+                  className="m3-motion h-9 px-3.5 bg-[#1E222E] hover:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] focus:outline-none cursor-pointer"
                 >
                   <option value="recent">Last opened</option>
                   <option value="name">Name</option>
@@ -850,27 +1120,52 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex-1 flex flex-col lg:flex-row min-h-0">
-              <main className="flex-1 min-w-0 overflow-y-auto">
+            {importNotice && (
+              <div
+                role={importNotice.kind === 'error' ? 'alert' : 'status'}
+                className={`mx-5 mt-3 px-4 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-xs ${
+                  importNotice.kind === 'error'
+                    ? 'bg-[#5C1E24] text-[#FFDAD6]'
+                    : 'bg-[#1A3526] text-[#B8F3CD]'
+                }`}
+              >
+                <span className="truncate font-medium">{importNotice.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setImportNotice(null)}
+                  aria-label="Dismiss notification"
+                  className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex-1 flex flex-col lg:flex-row min-h-0 p-4 sm:p-5 gap-4">
+              <main className="flex-1 min-w-0 overflow-y-auto pr-1">
                 {projects.length === 0 ? (
-                  <div className="p-10 text-center space-y-3">
-                    <p className="text-sm font-medium text-white">No saved projects</p>
-                    <p className="text-xs text-[#9CA3AF]">
-                      Create a new project to start building your game.
+                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] text-center space-y-3">
+                    <p className="font-display text-base font-semibold text-[#E4E6F0]">
+                      No saved projects
+                    </p>
+                    <p className="text-xs text-[#9CA4BA] leading-relaxed">
+                      Create a new project or import an existing Forja bundle to start building.
                     </p>
                     <button
                       type="button"
                       onClick={() => setIsCreateModalOpen(true)}
-                      className="inline-flex items-center gap-1.5 h-8 px-3.5 bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold rounded-[3px] transition-colors cursor-pointer"
+                      className="m3-motion m3-press inline-flex items-center gap-2 h-9 px-5 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Plus className="w-4 h-4" aria-hidden="true" />
                       <span>Create Project</span>
                     </button>
                   </div>
                 ) : filteredProjects.length === 0 ? (
-                  <div className="p-10 text-center space-y-3">
-                    <p className="text-sm font-medium text-white">No matches found</p>
-                    <p className="text-xs text-[#9CA3AF]">
+                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] text-center space-y-3">
+                    <p className="font-display text-base font-semibold text-[#E4E6F0]">
+                      No matches found
+                    </p>
+                    <p className="text-xs text-[#9CA4BA]">
                       No projects match the current filter or search query.
                     </p>
                     <button
@@ -879,13 +1174,13 @@ export default function App() {
                         setSearchQuery('');
                         setProjectFilter('all');
                       }}
-                      className="h-8 px-3 text-xs font-medium text-[#E5E7EB] bg-[#282A2F] hover:bg-[#32353B] border border-[#383B42] rounded-[3px] transition-colors cursor-pointer"
+                      className="m3-motion m3-press h-9 px-4 text-xs font-semibold text-[#D6E3FF] bg-[#244075] hover:bg-[#2E4F8F] rounded-full cursor-pointer"
                     >
                       Reset filters
                     </button>
                   </div>
                 ) : (
-                  <ul className="divide-y divide-[#25272B]" aria-label="Project list">
+                  <ul className="space-y-2.5" aria-label="Project list">
                     {filteredProjects.map((project) => {
                       const isSelected = selectedProject?.id === project.id;
                       return (
@@ -893,11 +1188,13 @@ export default function App() {
                           key={project.id}
                           onClick={() => setSelectedProjectId(project.id)}
                           onDoubleClick={() => handleOpenProject(project.id)}
-                          className={`px-4 sm:px-5 py-3 flex items-center justify-between gap-4 cursor-pointer transition-colors ${
-                            isSelected ? 'bg-[#23252A]' : 'hover:bg-[#1E2024]'
+                          className={`m3-motion px-4 py-3.5 rounded-2xl flex items-center justify-between gap-4 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#262B3A] ring-1 ring-[#A8C7FA]/60 shadow-md'
+                              : 'bg-[#171A23] hover:bg-[#1E222E]'
                           }`}
                         >
-                          <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="flex items-center gap-4 min-w-0">
                             <ProjectThumbnail
                               textureFilter={project.textureFilter}
                               logoDataUrl={project.logoDataUrl}
@@ -905,20 +1202,20 @@ export default function App() {
                               className="w-20 h-12 shrink-0"
                             />
 
-                            <div className="min-w-0 space-y-0.5">
+                            <div className="min-w-0 space-y-1">
                               <div className="flex items-center gap-2">
-                                <span className="text-sm font-medium text-white truncate">
+                                <span className="font-display text-sm font-semibold text-[#E4E6F0] truncate">
                                   {project.name}
                                 </span>
                                 {project.pinned && (
                                   <Pin
-                                    className="w-3 h-3 text-[#D1D5DB] shrink-0"
+                                    className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0"
                                     aria-label="Pinned"
                                   />
                                 )}
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#9CA3AF]">
+                              <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#9CA4BA]">
                                 <span>{formatTextureFilterLabel(project.textureFilter)}</span>
                                 <span aria-hidden="true">·</span>
                                 <span className="tabular-nums">
@@ -933,7 +1230,7 @@ export default function App() {
                           </div>
 
                           <div
-                            className="flex items-center gap-1.5 shrink-0"
+                            className="flex items-center gap-2 shrink-0"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
@@ -941,17 +1238,17 @@ export default function App() {
                               onClick={() => setSettingsProjectId(project.id)}
                               aria-label={`Settings for ${project.name}`}
                               title="Settings"
-                              className="inline-flex items-center justify-center w-8 h-8 bg-[#24262B] hover:bg-[#2E3138] border border-[#32343A] text-[#D1D5DB] hover:text-white rounded-[3px] transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
+                              className="m3-motion m3-press inline-flex items-center justify-center w-9 h-9 bg-[#2F374B]/70 hover:bg-[#3A435B] text-[#DAE2F9] hover:text-white rounded-full shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
                             >
-                              <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                              <Settings className="w-4 h-4" aria-hidden="true" />
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleOpenProject(project.id)}
-                              className="inline-flex items-center gap-1.5 h-8 px-3 bg-[#2E3138] hover:bg-[#3A3E47] border border-[#424650] text-white text-xs font-medium rounded-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
+                              className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-4 bg-[#244075] hover:bg-[#2F5294] text-[#D6E3FF] text-xs font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
                             >
-                              <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                              <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                               <span>Open</span>
                             </button>
                           </div>
@@ -963,7 +1260,7 @@ export default function App() {
               </main>
 
               <aside
-                className="w-full lg:w-[300px] shrink-0 bg-[#1B1C1F] border-t lg:border-t-0 lg:border-l border-[#2B2D32] p-4 sm:p-5 flex flex-col justify-between gap-6"
+                className="w-full lg:w-[320px] shrink-0 bg-[#171A23] rounded-3xl p-5 flex flex-col justify-between gap-6"
                 aria-label="Selected project details"
               >
                 {selectedProject ? (
@@ -976,56 +1273,56 @@ export default function App() {
                     />
 
                     <div className="space-y-1">
-                      <h2 className="text-base font-semibold text-white break-words">
+                      <h2 className="font-display text-lg font-semibold text-[#E4E6F0] break-words">
                         {selectedProject.name}
                       </h2>
-                      <p className="text-xs text-[#9CA3AF] leading-relaxed">
+                      <p className="text-xs text-[#9CA4BA] leading-relaxed">
                         {selectedProject.description || 'No description.'}
                       </p>
                     </div>
 
-                    <dl className="border-t border-[#2A2C31] pt-3 space-y-2 text-xs">
+                    <dl className="bg-[#1E222E] rounded-2xl p-3.5 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-4">
-                        <dt className="text-[#8B93A1]">Texture Filter</dt>
-                        <dd className="font-mono text-[#E5E7EB]">
+                        <dt className="text-[#9CA4BA]">Texture Filter</dt>
+                        <dd className="font-mono text-[#E4E6F0]">
                           {formatTextureFilterLabel(selectedProject.textureFilter)}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between gap-4">
-                        <dt className="text-[#8B93A1]">Maps</dt>
-                        <dd className="font-mono tabular-nums text-[#E5E7EB]">
+                        <dt className="text-[#9CA4BA]">Maps</dt>
+                        <dd className="font-mono tabular-nums text-[#E4E6F0]">
                           {selectedProject.maps.length}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between gap-4">
-                        <dt className="text-[#8B93A1]">Created</dt>
-                        <dd className="font-mono tabular-nums text-[#E5E7EB]">
+                        <dt className="text-[#9CA4BA]">Created</dt>
+                        <dd className="font-mono tabular-nums text-[#E4E6F0]">
                           {formatDateCompact(selectedProject.createdAt)}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between gap-4">
-                        <dt className="text-[#8B93A1]">Last opened</dt>
-                        <dd className="font-mono tabular-nums text-[#E5E7EB]">
+                        <dt className="text-[#9CA4BA]">Last opened</dt>
+                        <dd className="font-mono tabular-nums text-[#E4E6F0]">
                           {formatDateCompact(selectedProject.lastOpenedAt)}
                         </dd>
                       </div>
                     </dl>
 
-                    <div className="pt-2 space-y-2">
+                    <div className="pt-1 space-y-2.5">
                       <button
                         type="button"
                         onClick={() => handleOpenProject(selectedProject.id)}
-                        className="w-full h-9 inline-flex items-center justify-center gap-2 bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold rounded-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        className="m3-motion m3-press w-full h-10 inline-flex items-center justify-center gap-2 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                         <span>Open Project</span>
                       </button>
 
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => setSettingsProjectId(selectedProject.id)}
-                          className="h-8 inline-flex items-center justify-center gap-1.5 bg-[#24262B] hover:bg-[#2E3138] border border-[#32343A] text-xs font-medium text-[#E5E7EB] hover:text-white rounded-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
+                          className="m3-motion m3-press h-9 inline-flex items-center justify-center gap-1.5 bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
                         >
                           <Settings className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Settings</span>
@@ -1033,19 +1330,31 @@ export default function App() {
 
                         <button
                           type="button"
-                          onClick={() => setExportProjectId(selectedProject.id)}
-                          className="h-8 inline-flex items-center justify-center gap-1.5 bg-[#24262B] hover:bg-[#2E3138] border border-[#32343A] text-xs font-medium text-[#E5E7EB] hover:text-white rounded-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
+                          onClick={() =>
+                            downloadProjectExportFile(selectedProject, universalAssets)
+                          }
+                          className="m3-motion m3-press h-9 inline-flex items-center justify-center gap-1.5 bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
                         >
-                          <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Export</span>
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        disabled
+                        title="Publishing is temporarily locked"
+                        className="w-full h-9 inline-flex items-center justify-center gap-1.5 bg-[#1E222E] text-xs font-medium text-[#6F7790] rounded-full opacity-60 cursor-not-allowed"
+                      >
+                        <Lock className="w-3 h-3" aria-hidden="true" />
+                        <span>Publish</span>
+                      </button>
+
+                      <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
                           onClick={() => handleTogglePin(selectedProject.id)}
-                          className="h-8 inline-flex items-center justify-center gap-1.5 bg-[#24262B] hover:bg-[#2E3138] border border-[#32343A] text-xs text-[#D1D5DB] hover:text-white rounded-[3px] transition-colors cursor-pointer"
+                          className="m3-motion m3-press h-9 inline-flex items-center justify-center gap-1.5 bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full cursor-pointer"
                         >
                           <Pin className="w-3 h-3" aria-hidden="true" />
                           <span>{selectedProject.pinned ? 'Unpin' : 'Pin'}</span>
@@ -1054,7 +1363,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleDuplicateProject(selectedProject)}
-                          className="h-8 inline-flex items-center justify-center gap-1.5 bg-[#24262B] hover:bg-[#2E3138] border border-[#32343A] text-xs text-[#D1D5DB] hover:text-white rounded-[3px] transition-colors cursor-pointer"
+                          className="m3-motion m3-press h-9 inline-flex items-center justify-center gap-1.5 bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full cursor-pointer"
                         >
                           <Copy className="w-3 h-3" aria-hidden="true" />
                           <span>Clone</span>
@@ -1063,7 +1372,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setProjectToDelete(selectedProject)}
-                          className="h-8 inline-flex items-center justify-center gap-1.5 bg-[#24262B] hover:bg-[#3A2224] border border-[#32343A] hover:border-[#7F1D1D] text-xs text-[#D1D5DB] hover:text-[#FCA5A5] rounded-[3px] transition-colors cursor-pointer"
+                          className="m3-motion m3-press h-9 inline-flex items-center justify-center gap-1.5 bg-[#262B3A] hover:bg-[#5C1E24] text-xs font-medium text-[#DAE2F9] hover:text-[#FFDAD6] rounded-full cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" aria-hidden="true" />
                           <span>Delete</span>
@@ -1072,7 +1381,7 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="text-xs text-[#8B93A1]">
+                  <div className="text-xs text-[#9CA4BA] p-2">
                     Select a project from the list to view its details or open it.
                   </div>
                 )}
@@ -1108,12 +1417,6 @@ export default function App() {
         onClose={() => setIsAssetManagerOpen(false)}
         onSaveAsset={handleSaveUniversalAsset}
         onDeleteAsset={handleDeleteUniversalAsset}
-      />
-
-      <BuildaExportModal
-        project={exportProject}
-        universalAssets={universalAssets}
-        onClose={() => setExportProjectId(null)}
       />
     </>
   );

@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Copy,
   Gamepad2,
+  Hand,
   Images,
   Layers,
   Magnet,
@@ -16,17 +23,22 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
   Smartphone,
   Sparkles,
   Trash2,
+  Type,
   Upload,
   X,
 } from 'lucide-react';
 import type { CanvasConfig, ObjectScript, UniversalAsset } from '../types/asset';
 import type {
+  GameOrientation,
   GameUiElement,
   GameUiElementType,
   GameUiLayout,
+  GameVariable,
+  GameVariableTable,
   TextureFilter,
   UiMoveDirection,
 } from '../types/project';
@@ -47,12 +59,16 @@ interface GameUiEditorModalProps {
   activeUiLayoutId: string;
   allAssets: UniversalAsset[];
   textureFilter: TextureFilter;
+  projectOrientation?: GameOrientation;
+  variables?: GameVariable[];
+  variableTables?: GameVariableTable[];
   onSaveAsset: (asset: UniversalAsset) => Promise<void> | void;
   onClose: () => void;
   onApply: (layouts: GameUiLayout[], activeLayoutId: string) => void;
 }
 
 type PreviewAspect = 'landscape' | 'portrait' | 'desktop';
+type UiResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 const DEFAULT_CANVAS_CONFIG: CanvasConfig = {
   type: 'pixel',
@@ -87,6 +103,9 @@ export function GameUiEditorModal({
   activeUiLayoutId: initialActiveId,
   allAssets,
   textureFilter,
+  projectOrientation = 'responsive',
+  variables = [],
+  variableTables = [],
   onSaveAsset,
   onClose,
   onApply,
@@ -94,10 +113,27 @@ export function GameUiEditorModal({
   const [layouts, setLayouts] = useState<GameUiLayout[]>(initialLayouts);
   const [currentLayoutId, setCurrentLayoutId] = useState(initialActiveId);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
-  const [previewAspect, setPreviewAspect] = useState<PreviewAspect>('landscape');
+  const [previewAspect, setPreviewAspect] = useState<PreviewAspect>(
+    projectOrientation === 'portrait' ? 'portrait' : 'landscape'
+  );
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [isRenamingLayout, setIsRenamingLayout] = useState(false);
   const [layoutNameInput, setLayoutNameInput] = useState('');
+  const [isLayoutPopoverOpen, setIsLayoutPopoverOpen] = useState(false);
+  const [isShelfCollapsed, setIsShelfCollapsed] = useState(false);
+  const [openInspectorSections, setOpenInspectorSections] = useState<{
+    basic: boolean;
+    text: boolean;
+    dimensions: boolean;
+    sprite: boolean;
+    scripts: boolean;
+  }>({
+    basic: true,
+    text: true,
+    dimensions: true,
+    sprite: true,
+    scripts: true,
+  });
 
   const [showExistingPicker, setShowExistingPicker] = useState(false);
   const [existingSearch, setExistingSearch] = useState('');
@@ -111,6 +147,7 @@ export function GameUiEditorModal({
   const importInputRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{
     mode: 'none' | 'move' | 'resize';
+    resizeDir: UiResizeDir;
     elementId: string;
     startClientX: number;
     startClientY: number;
@@ -120,6 +157,7 @@ export function GameUiEditorModal({
     origH: number;
   }>({
     mode: 'none',
+    resizeDir: 'se',
     elementId: '',
     startClientX: 0,
     startClientY: 0,
@@ -144,12 +182,15 @@ export function GameUiEditorModal({
       : cloned[0]?.id ?? '';
     setCurrentLayoutId(validId);
     setSelectedElementId(null);
+    setPreviewAspect(projectOrientation === 'portrait' ? 'portrait' : 'landscape');
     setIsRenamingLayout(false);
+    setIsLayoutPopoverOpen(false);
+    setIsShelfCollapsed(false);
     setShowExistingPicker(false);
     setIsScriptMenuOpen(false);
     setActiveScriptId(null);
     setError('');
-  }, [isOpen, initialLayouts, initialActiveId]);
+  }, [isOpen, initialLayouts, initialActiveId, projectOrientation]);
 
   const activeLayout = useMemo(
     () => layouts.find((l) => l.id === currentLayoutId) ?? layouts[0] ?? null,
@@ -347,7 +388,8 @@ export function GameUiEditorModal({
   const handleElementPointerDown = (
     e: React.PointerEvent<HTMLElement>,
     el: GameUiElement,
-    mode: 'move' | 'resize'
+    mode: 'move' | 'resize',
+    resizeDir: UiResizeDir = 'se'
   ) => {
     e.stopPropagation();
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -355,6 +397,7 @@ export function GameUiEditorModal({
     setSelectedElementId(el.id);
     dragRef.current = {
       mode,
+      resizeDir,
       elementId: el.id,
       startClientX: e.clientX,
       startClientY: e.clientY,
@@ -397,17 +440,9 @@ export function GameUiEditorModal({
     if (drag.mode === 'resize') {
       const target = activeLayout.elements.find((item) => item.id === drag.elementId);
       if (!target) return;
-      if (target.type === 'decoration' || target.type === 'button') {
-        const nextW = Math.max(28, Math.min(320, Math.round(drag.origW + dx)));
-        const nextH = Math.max(28, Math.min(320, Math.round(drag.origH + dy)));
-        updateActiveElements((els) =>
-          els.map((item) =>
-            item.id === drag.elementId ? { ...item, width: nextW, height: nextH } : item
-          )
-        );
-      } else {
+      if (target.type === 'joystick') {
         const delta = Math.max(dx, dy);
-        const nextSize = Math.max(40, Math.min(220, Math.round(drag.origW + delta)));
+        const nextSize = Math.max(40, Math.min(240, Math.round(drag.origW + delta)));
         updateActiveElements((els) =>
           els.map((item) =>
             item.id === drag.elementId
@@ -415,7 +450,50 @@ export function GameUiEditorModal({
               : item
           )
         );
+        return;
       }
+
+      const dir = drag.resizeDir;
+      const origCxPx = (drag.origX / 100) * stageRect.width;
+      const origCyPx = (drag.origY / 100) * stageRect.height;
+      let left = origCxPx - drag.origW / 2;
+      let right = origCxPx + drag.origW / 2;
+      let top = origCyPx - drag.origH / 2;
+      let bottom = origCyPx + drag.origH / 2;
+      const minW = 28;
+      const minH = 24;
+
+      if (dir.includes('e')) {
+        right = Math.max(left + minW, Math.min(left + 480, right + dx));
+      }
+      if (dir.includes('w')) {
+        left = Math.min(right - minW, Math.max(right - 480, left + dx));
+      }
+      if (dir.includes('s')) {
+        bottom = Math.max(top + minH, Math.min(top + 360, bottom + dy));
+      }
+      if (dir.includes('n')) {
+        top = Math.min(bottom - minH, Math.max(bottom - 360, top + dy));
+      }
+
+      const nextW = Math.round(right - left);
+      const nextH = Math.round(bottom - top);
+      const nextX = Math.max(
+        4,
+        Math.min(96, Number((((left + right) / 2 / stageRect.width) * 100).toFixed(1)))
+      );
+      const nextY = Math.max(
+        6,
+        Math.min(94, Number((((top + bottom) / 2 / stageRect.height) * 100).toFixed(1)))
+      );
+
+      updateActiveElements((els) =>
+        els.map((item) =>
+          item.id === drag.elementId
+            ? { ...item, x: nextX, y: nextY, width: nextW, height: nextH }
+            : item
+        )
+      );
     }
   };
 
@@ -456,308 +534,132 @@ export function GameUiEditorModal({
   const assignedDecorationImage =
     selectedElement?.spriteAssetId ? imagesById.get(selectedElement.spriteAssetId) : undefined;
 
+  const toggleInspectorSection = (key: keyof typeof openInspectorSections) => {
+    setOpenInspectorSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   return (
     <>
       <div
-        className="fixed inset-0 z-[70] bg-[#0B0C0E] text-[#E5E7EB] flex flex-col select-none"
+        className="fixed inset-0 z-[70] bg-[#0B0D12] text-[#E4E6F0] flex flex-col overflow-hidden select-none"
         role="dialog"
         aria-modal="true"
         aria-labelledby="game-ui-editor-title"
       >
-        <header className="h-12 px-3 sm:px-4 bg-[#16171B] border-b border-[#2A2C33] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close UI editor"
-              className="w-8 h-8 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#26282F] transition-colors cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
+        {/* Fullscreen Interactive Stage with Floating Builda Overlays */}
+        <div className="relative flex-1 min-h-0 flex overflow-hidden">
+          <h2 id="game-ui-editor-title" className="sr-only">
+            Game UI Editor
+          </h2>
 
-            <h2
-              id="game-ui-editor-title"
-              className="text-sm font-semibold text-white whitespace-nowrap shrink-0"
-            >
-              Game UI Editor
-            </h2>
+          {/* Floating Top Header Overlay */}
+          <div className="absolute top-3 inset-x-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+            {/* Top-Left: Circular Back */}
+            <div className="flex items-center gap-2 pointer-events-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Back to Map"
+                title="Back to Map (Discard)"
+                className="m3-motion m3-press w-10 h-10 rounded-full bg-[#171A23]/92 ring-1 ring-white/12 text-[#DAE2F9] hover:text-white hover:bg-[#232836] shadow-lg backdrop-blur-md flex items-center justify-center cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
 
-            <div className="hidden md:flex items-center gap-1.5 pl-2 border-l border-[#2A2C33]">
-              {isRenamingLayout ? (
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={layoutNameInput}
-                    onChange={(e) => setLayoutNameInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleCommitRenameLayout();
-                      if (e.key === 'Escape') setIsRenamingLayout(false);
-                    }}
-                    autoFocus
-                    maxLength={32}
-                    className="h-7 w-36 px-2 bg-[#101114] border border-[#4B5563] rounded-[3px] text-xs text-white focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCommitRenameLayout}
-                    aria-label="Save UI layout name"
-                    className="w-7 h-7 flex items-center justify-center rounded-[3px] bg-[#282A2F] text-white cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <select
-                    value={activeLayout.id}
-                    onChange={(e) => {
-                      setCurrentLayoutId(e.target.value);
-                      setSelectedElementId(null);
-                    }}
-                    aria-label="Select UI layout"
-                    className="h-7 px-2 bg-[#101114] border border-[#2E3036] rounded-[3px] text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
-                  >
-                    {layouts.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name} ({l.elements.length})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLayoutNameInput(activeLayout.name);
-                      setIsRenamingLayout(true);
-                    }}
-                    title="Rename UI layout"
-                    aria-label="Rename UI layout"
-                    className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#26282F] cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCreateLayout}
-                    title="New UI layout"
-                    aria-label="New UI layout"
-                    className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#26282F] cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                  {layouts.length > 1 && (
+            {/* Top-Center: [ Map | UI ⇄ ] Switcher */}
+            <div className="flex items-center p-1 rounded-full bg-[#171A23]/94 ring-1 ring-white/12 shadow-lg backdrop-blur-md pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => onApply(layouts, activeLayout.id)}
+                className="m3-motion px-3.5 py-1 rounded-full text-xs font-semibold text-[#9CA4BA] hover:text-white cursor-pointer"
+              >
+                Map
+              </button>
+              <span className="m3-motion px-3.5 py-1 rounded-full text-xs font-semibold bg-[#A8C7FA] text-[#062E6F] inline-flex items-center gap-1">
+                <span>UI</span>
+                <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+              </span>
+            </div>
+
+            {/* Top-Right: Preview Aspect, Snap & Save */}
+            <div className="flex items-center gap-1.5 pointer-events-auto">
+              <div className="hidden md:flex items-center ring-1 ring-white/12 rounded-full bg-[#171A23]/92 p-1 gap-0.5 shadow-lg backdrop-blur-md">
+                {(
+                  [
+                    { id: 'landscape', label: '16:9', icon: Smartphone },
+                    { id: 'portrait', label: '9:16', icon: Smartphone },
+                    { id: 'desktop', label: 'PC', icon: Monitor },
+                  ] as { id: PreviewAspect; label: string; icon: typeof Smartphone }[]
+                ).map((item) => {
+                  const Icon = item.icon;
+                  return (
                     <button
+                      key={item.id}
                       type="button"
-                      onClick={handleDeleteLayout}
-                      title="Delete UI layout"
-                      aria-label="Delete UI layout"
-                      className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-[#FCA5A5] hover:bg-[#2B1D1F] cursor-pointer"
+                      onClick={() => setPreviewAspect(item.id)}
+                      className={`m3-motion inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-full whitespace-nowrap cursor-pointer ${
+                        previewAspect === item.id
+                          ? 'bg-[#244075] text-[#D6E3FF]'
+                          : 'text-[#9CA4BA] hover:text-white'
+                      }`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Icon className="w-3 h-3" aria-hidden="true" />
+                      <span>{item.label}</span>
                     </button>
-                  )}
-                </>
-              )}
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSnapToGrid((v) => !v)}
+                title="Snap positions to 2% grid"
+                className={`m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium shadow-lg backdrop-blur-md cursor-pointer ${
+                  snapToGrid
+                    ? 'bg-[#244075] text-[#D6E3FF] ring-1 ring-[#A8C7FA]/45'
+                    : 'bg-[#171A23]/92 text-[#9CA4BA] hover:text-white ring-1 ring-white/12'
+                }`}
+              >
+                <Magnet className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Snap</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onApply(layouts, activeLayout.id)}
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full whitespace-nowrap shrink-0 shadow-lg cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Save UI</span>
+              </button>
             </div>
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="hidden sm:flex items-center border border-[#2E3036] rounded-[3px] bg-[#101114] p-0.5">
-              {(
-                [
-                  { id: 'landscape', label: '16:9 Mobile', icon: Smartphone },
-                  { id: 'portrait', label: '9:16', icon: Smartphone },
-                  { id: 'desktop', label: 'PC 16:9', icon: Monitor },
-                ] as { id: PreviewAspect; label: string; icon: typeof Smartphone }[]
-              ).map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setPreviewAspect(item.id)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[2px] whitespace-nowrap cursor-pointer ${
-                      previewAspect === item.id
-                        ? 'bg-[#2E3138] text-white'
-                        : 'text-[#8B93A1] hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-3 h-3" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSnapToGrid((v) => !v)}
-              title="Snap positions to 2% grid"
-              className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-[3px] border text-xs font-medium cursor-pointer ${
-                snapToGrid
-                  ? 'bg-[#282B33] border-[#6B7280] text-white'
-                  : 'bg-[#181A1F] border-[#2E3036] text-[#9CA3AF] hover:text-white'
-              }`}
-            >
-              <Magnet className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Snap</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onApply(layouts, activeLayout.id)}
-              className="inline-flex items-center gap-1.5 h-8 px-3.5 bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold rounded-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Save UI</span>
-            </button>
-          </div>
-        </header>
-
-        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-          {/* Add Elements Palette */}
-          <aside className="lg:w-60 bg-[#141518] border-b lg:border-b-0 lg:border-r border-[#26282E] p-3 flex flex-col gap-3 shrink-0 overflow-x-auto lg:overflow-y-auto">
-            <div className="flex lg:flex-col gap-2 min-w-max lg:min-w-0">
-              <div className="hidden lg:block text-[11px] font-semibold text-[#9CA3AF]">
-                Add UI Element
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleAddElement('joystick')}
-                className="flex items-center gap-2.5 px-3 py-2 bg-[#1B1D23] hover:bg-[#252831] border border-[#2E313A] rounded-[4px] text-left cursor-pointer whitespace-nowrap"
-              >
-                <Gamepad2 className="w-4 h-4 text-[#E5E7EB] shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white">Joystick</div>
-                  <div className="hidden lg:block text-[10px] text-[#8B93A1]">
-                    Linked to movement
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAddElement('move-button', { direction: 'right' })}
-                className="flex items-center gap-2.5 px-3 py-2 bg-[#1B1D23] hover:bg-[#252831] border border-[#2E313A] rounded-[4px] text-left cursor-pointer whitespace-nowrap"
-              >
-                <ArrowRight className="w-4 h-4 text-[#E5E7EB] shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white">Move Button</div>
-                  <div className="hidden lg:block text-[10px] text-[#8B93A1]">
-                    Directional movement
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAddElement('jump-button')}
-                className="flex items-center gap-2.5 px-3 py-2 bg-[#1B1D23] hover:bg-[#252831] border border-[#2E313A] rounded-[4px] text-left cursor-pointer whitespace-nowrap"
-              >
-                <ArrowUp className="w-4 h-4 text-[#E5E7EB] shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white">Jump Button</div>
-                  <div className="hidden lg:block text-[10px] text-[#8B93A1]">
-                    Platformer only
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAddElement('button')}
-                className="flex items-center gap-2.5 px-3 py-2 bg-[#1B1D23] hover:bg-[#252831] border border-[#2E313A] rounded-[4px] text-left cursor-pointer whitespace-nowrap"
-              >
-                <MousePointerClick className="w-4 h-4 text-[#E5E7EB] shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white">Button</div>
-                  <div className="hidden lg:block text-[10px] text-[#8B93A1]">
-                    Interactive press button
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAddElement('decoration')}
-                className="flex items-center gap-2.5 px-3 py-2 bg-[#1B1D23] hover:bg-[#252831] border border-[#2E313A] rounded-[4px] text-left cursor-pointer whitespace-nowrap"
-              >
-                <Sparkles className="w-4 h-4 text-[#E5E7EB] shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white">UI Decoration</div>
-                  <div className="hidden lg:block text-[10px] text-[#8B93A1]">
-                    Visual or touchable panel
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            <div className="hidden lg:block pt-3 border-t border-[#24262C] space-y-2">
-              <div className="text-[11px] font-semibold text-[#9CA3AF]">Quick Presets</div>
-              <div className="grid grid-cols-1 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleApplyPreset('platformer')}
-                  className="h-7 px-2.5 bg-[#191B20] hover:bg-[#242730] border border-[#2E313A] rounded-[3px] text-[11px] text-[#D1D5DB] hover:text-white text-left cursor-pointer"
-                >
-                  Platformer Controls
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyPreset('topdown')}
-                  className="h-7 px-2.5 bg-[#191B20] hover:bg-[#242730] border border-[#2E313A] rounded-[3px] text-[11px] text-[#D1D5DB] hover:text-white text-left cursor-pointer"
-                >
-                  Top-Down Joystick
-                </button>
-                {activeLayout.elements.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleApplyPreset('clear')}
-                    className="h-7 px-2.5 bg-[#191B20] hover:bg-[#2B1D1F] border border-[#2E313A] hover:border-[#7F1D1D] rounded-[3px] text-[11px] text-[#9CA3AF] hover:text-[#FCA5A5] text-left cursor-pointer"
-                  >
-                    Clear Layout
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="hidden lg:block pt-3 border-t border-[#24262C] space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-[#9CA3AF]">
-                <span>Elements ({activeLayout.elements.length})</span>
-              </div>
-              <div className="space-y-1 max-h-48 overflow-y-auto">
-                {activeLayout.elements.map((el) => (
-                  <button
-                    key={el.id}
-                    type="button"
-                    onClick={() => setSelectedElementId(el.id)}
-                    className={`w-full px-2 py-1.5 rounded-[3px] text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
-                      el.id === selectedElementId
-                        ? 'bg-[#282B34] text-white border border-[#4B5563]'
-                        : 'bg-[#181A1F] text-[#D1D5DB] hover:bg-[#202229] border border-transparent'
-                    }`}
-                  >
-                    <span className="truncate">{el.name}</span>
-                    <span className="text-[10px] font-mono tabular-nums text-[#8B93A1] shrink-0">
-                      {el.width}px
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </aside>
 
           {/* Center Simulated Screen Canvas */}
           <main
-            onPointerDown={() => setSelectedElementId(null)}
+            onPointerDown={() => {
+              setSelectedElementId(null);
+              setIsLayoutPopoverOpen(false);
+            }}
             onPointerMove={handleStagePointerMove}
             onPointerUp={handleStagePointerUp}
             onPointerCancel={handleStagePointerUp}
-            className="flex-1 min-h-0 flex items-center justify-center p-4 sm:p-6 overflow-hidden bg-[#090A0D]"
+            className="relative flex-1 min-h-0 flex items-center justify-center p-4 sm:p-8 pt-16 overflow-hidden bg-[#11131A]"
           >
+            {/* Subtle Builda Dimmed Background Grid */}
+            <svg className="absolute inset-0 w-full h-full pointer-events-none opacity-35" aria-hidden="true">
+              <defs>
+                <pattern id="ui-outer-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+                </pattern>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#ui-outer-grid)" />
+            </svg>
+
             <div
               ref={stageRef}
-              className={`relative bg-[#13151A] border border-[#343844] rounded-[4px] overflow-hidden shadow-2xl touch-none ${
+              className={`relative z-10 bg-[#171A23] ring-2 ring-[#A8C7FA]/75 rounded-2xl overflow-hidden shadow-2xl touch-none ${
                 previewAspect === 'portrait'
                   ? 'h-full max-h-[540px] aspect-[9/16]'
                   : 'w-full max-w-[780px] aspect-video'
@@ -770,7 +672,7 @@ export function GameUiEditorModal({
                     <path
                       d="M 100 0 L 0 0 0 100"
                       fill="none"
-                      stroke="rgba(255,255,255,0.04)"
+                      stroke="rgba(255,255,255,0.05)"
                       strokeWidth="1"
                     />
                   </pattern>
@@ -781,7 +683,7 @@ export function GameUiEditorModal({
                   y1="0"
                   x2="50%"
                   y2="100%"
-                  stroke="rgba(255,255,255,0.08)"
+                  stroke="rgba(168,199,250,0.16)"
                   strokeDasharray="4 4"
                 />
                 <line
@@ -789,19 +691,19 @@ export function GameUiEditorModal({
                   y1="50%"
                   x2="100%"
                   y2="50%"
-                  stroke="rgba(255,255,255,0.08)"
+                  stroke="rgba(168,199,250,0.16)"
                   strokeDasharray="4 4"
                 />
               </svg>
 
               {activeLayout.elements.length === 0 && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
-                  <Layers className="w-7 h-7 text-[#4B5563] mb-2" aria-hidden="true" />
-                  <p className="text-xs font-medium text-[#D1D5DB]">
-                    Empty Game UI Layout
+                  <Layers className="w-7 h-7 text-[#7D859C] mb-2" aria-hidden="true" />
+                  <p className="font-display text-xs font-medium text-[#DAE2F9]">
+                    Empty UI Screen ({activeLayout.name})
                   </p>
-                  <p className="text-[11px] text-[#8B93A1] max-w-xs mt-1">
-                    Add a Joystick, Move Button, Jump Button (Platformer), or UI Decoration from the left panel, then drag and resize it here.
+                  <p className="text-[11px] text-[#9CA4BA] max-w-xs mt-1">
+                    Tap any widget tile from the bottom shelf to add controls, text, buttons, or panels.
                   </p>
                 </div>
               )}
@@ -809,6 +711,40 @@ export function GameUiEditorModal({
               {activeLayout.elements.map((el) => {
                 const isSelected = el.id === selectedElementId;
                 const sprite = el.spriteAssetId ? imagesById.get(el.spriteAssetId) : undefined;
+                const minDim = Math.min(el.width, el.height);
+                const isWideJump = el.width > el.height * 1.45;
+                const autoTextSize = Math.max(10, Math.min(64, Math.round(el.height * 0.54)));
+                const resolvedTextSize = el.fontSize ?? autoTextSize;
+                const autoBtnFont = Math.max(10, Math.min(28, Math.round(minDim * 0.34)));
+                const autoBtnRadius = Math.min(14, Math.max(4, Math.round(minDim * 0.18)));
+                const moveIconSize = Math.max(14, Math.round(minDim * 0.46));
+                const jumpIconSize = Math.max(12, Math.round(minDim * 0.36));
+                const jumpLabelSize = Math.max(9, Math.min(22, Math.round(minDim * 0.22)));
+
+                const resizeHandles: {
+                  dir: UiResizeDir;
+                  className: string;
+                  cursor: string;
+                }[] =
+                  el.type === 'joystick'
+                    ? [
+                        {
+                          dir: 'se',
+                          className: '-bottom-1.5 -right-1.5 w-3.5 h-3.5',
+                          cursor: 'nwse-resize',
+                        },
+                      ]
+                    : [
+                        { dir: 'nw', className: '-top-1.5 -left-1.5 w-3 h-3', cursor: 'nwse-resize' },
+                        { dir: 'n', className: '-top-1.5 left-1/2 -translate-x-1/2 w-3.5 h-2.5', cursor: 'ns-resize' },
+                        { dir: 'ne', className: '-top-1.5 -right-1.5 w-3 h-3', cursor: 'nesw-resize' },
+                        { dir: 'e', className: 'top-1/2 -translate-y-1/2 -right-1.5 w-2.5 h-3.5', cursor: 'ew-resize' },
+                        { dir: 'se', className: '-bottom-1.5 -right-1.5 w-3 h-3', cursor: 'nwse-resize' },
+                        { dir: 's', className: '-bottom-1.5 left-1/2 -translate-x-1/2 w-3.5 h-2.5', cursor: 'ns-resize' },
+                        { dir: 'sw', className: '-bottom-1.5 -left-1.5 w-3 h-3', cursor: 'nesw-resize' },
+                        { dir: 'w', className: 'top-1/2 -translate-y-1/2 -left-1.5 w-2.5 h-3.5', cursor: 'ew-resize' },
+                      ];
+
                 return (
                   <div
                     key={el.id}
@@ -822,7 +758,7 @@ export function GameUiEditorModal({
                       transform: 'translate(-50%, -50%)',
                     }}
                     className={`absolute touch-none cursor-grab active:cursor-grabbing ${
-                      isSelected ? 'ring-2 ring-white z-20' : 'z-10'
+                      isSelected ? 'ring-2 ring-[#A8C7FA] z-20' : 'z-10'
                     }`}
                   >
                     {el.type === 'joystick' && (
@@ -832,19 +768,53 @@ export function GameUiEditorModal({
                     )}
 
                     {el.type === 'move-button' && (
-                      <div className="w-full h-full rounded-[6px] bg-[#1E2129]/85 border-2 border-white/45 flex items-center justify-center text-white">
-                        <MoveDirectionIcon
-                          direction={el.direction}
-                          className="w-[48%] h-[48%]"
-                        />
+                      <div
+                        style={{ borderRadius: `${autoBtnRadius}px` }}
+                        className="w-full h-full bg-[#1E2129]/85 border-2 border-white/45 flex items-center justify-center text-white"
+                      >
+                        <span style={{ width: `${moveIconSize}px`, height: `${moveIconSize}px` }} className="flex items-center justify-center">
+                          <MoveDirectionIcon
+                            direction={el.direction}
+                            className="w-full h-full"
+                          />
+                        </span>
                       </div>
                     )}
 
                     {el.type === 'jump-button' && (
-                      <div className="w-full h-full rounded-full bg-[#1E2129]/85 border-2 border-white/50 flex flex-col items-center justify-center text-white">
-                        <ArrowUp className="w-[40%] h-[40%]" />
-                        <span className="text-[10px] font-semibold tracking-wide leading-none">
+                      <div
+                        className={`w-full h-full rounded-full bg-[#1E2129]/85 border-2 border-white/50 flex items-center justify-center text-white px-2 ${
+                          isWideJump ? 'flex-row gap-1.5' : 'flex-col gap-0.5'
+                        }`}
+                      >
+                        <ArrowUp
+                          style={{ width: `${jumpIconSize}px`, height: `${jumpIconSize}px` }}
+                          className="shrink-0"
+                        />
+                        <span
+                          style={{ fontSize: `${jumpLabelSize}px` }}
+                          className="font-semibold tracking-wide leading-none truncate"
+                        >
                           {el.label || 'JUMP'}
+                        </span>
+                      </div>
+                    )}
+
+                    {el.type === 'interact-button' && (
+                      <div
+                        className={`w-full h-full rounded-full bg-[#1E2129]/88 border-2 border-[#34D399]/75 flex items-center justify-center text-white px-2 shadow-lg ${
+                          isWideJump ? 'flex-row gap-1.5' : 'flex-col gap-0.5'
+                        }`}
+                      >
+                        <Hand
+                          style={{ width: `${jumpIconSize}px`, height: `${jumpIconSize}px` }}
+                          className="shrink-0 text-[#34D399]"
+                        />
+                        <span
+                          style={{ fontSize: `${jumpLabelSize}px` }}
+                          className="font-semibold tracking-wide leading-none truncate"
+                        >
+                          {el.label || 'INTERACT'}
                         </span>
                       </div>
                     )}
@@ -855,9 +825,10 @@ export function GameUiEditorModal({
                           backgroundColor: sprite
                             ? 'transparent'
                             : el.backgroundColor || '#2563EB',
+                          borderRadius: sprite ? '4px' : `${autoBtnRadius}px`,
                         }}
-                        className={`w-full h-full rounded-[6px] flex items-center justify-center overflow-hidden ${
-                          sprite ? '' : 'border-2 border-white/60 shadow-sm'
+                        className={`w-full h-full flex items-center justify-center overflow-hidden ${
+                          sprite ? '' : 'border-2 border-white/60 shadow-sm px-2'
                         }`}
                       >
                         {sprite ? (
@@ -865,15 +836,50 @@ export function GameUiEditorModal({
                             src={sprite.dataUrl}
                             alt={el.name}
                             referrerPolicy="no-referrer"
-                            className={`w-full h-full object-contain pointer-events-none ${
+                            className={`w-full h-full object-fill pointer-events-none ${
                               textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
                             }`}
                           />
                         ) : (
-                          <span className="text-xs font-semibold tracking-wide text-white px-2 truncate">
+                          <span
+                            style={{ fontSize: `${autoBtnFont}px` }}
+                            className="font-semibold tracking-wide text-white truncate leading-none"
+                          >
                             {el.label || el.name}
                           </span>
                         )}
+                      </div>
+                    )}
+
+                    {el.type === 'text' && (
+                      <div
+                        style={{
+                          backgroundColor: el.backgroundColor || 'transparent',
+                          justifyContent:
+                            el.textAlign === 'left'
+                              ? 'flex-start'
+                              : el.textAlign === 'right'
+                              ? 'flex-end'
+                              : 'center',
+                        }}
+                        className={`w-full h-full rounded-[4px] flex items-center px-2 overflow-hidden ${
+                          el.backgroundColor
+                            ? ''
+                            : isSelected
+                            ? ''
+                            : 'border border-dashed border-white/20'
+                        }`}
+                      >
+                        <span
+                          style={{
+                            fontSize: `${resolvedTextSize}px`,
+                            color: el.textColor || '#FFFFFF',
+                            textAlign: el.textAlign || 'center',
+                          }}
+                          className="font-semibold leading-tight break-words w-full"
+                        >
+                          {el.label || 'Text'}
+                        </span>
                       </div>
                     )}
 
@@ -897,422 +903,960 @@ export function GameUiEditorModal({
                             src={sprite.dataUrl}
                             alt={el.name}
                             referrerPolicy="no-referrer"
-                            className={`w-full h-full object-contain pointer-events-none ${
+                            className={`w-full h-full object-fill pointer-events-none ${
                               textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
                             }`}
                           />
                         ) : (
-                          <span className="text-xs font-medium text-[#D1D5DB] px-2 truncate">
+                          <span
+                            style={{ fontSize: `${Math.max(10, Math.min(24, Math.round(minDim * 0.3)))}px` }}
+                            className="font-medium text-[#D1D5DB] px-2 truncate"
+                          >
                             {el.label || el.name}
                           </span>
                         )}
                       </div>
                     )}
 
-                    {isSelected && (
-                      <button
-                        type="button"
-                        onPointerDown={(e) => handleElementPointerDown(e, el, 'resize')}
-                        aria-label={`Resize ${el.name}`}
-                        title="Drag to resize"
-                        className="absolute -bottom-2 -right-2 w-5 h-5 bg-white text-[#141517] border border-[#141517] rounded-[2px] flex items-center justify-center cursor-nwse-resize touch-none shadow"
-                      >
-                        <span className="w-2 h-2 border-r-2 border-b-2 border-[#141517]" />
-                      </button>
-                    )}
+                    {isSelected &&
+                      resizeHandles.map((handle) => (
+                        <button
+                          key={handle.dir}
+                          type="button"
+                          onPointerDown={(e) =>
+                            handleElementPointerDown(e, el, 'resize', handle.dir)
+                          }
+                          aria-label={`Resize ${el.name} (${handle.dir})`}
+                          title="Drag to stretch / resize"
+                          style={{ cursor: handle.cursor }}
+                          className={`absolute bg-[#A8C7FA] border border-[#062E6F] rounded-full touch-none shadow-sm z-30 ${handle.className}`}
+                        />
+                      ))}
                   </div>
                 );
               })}
             </div>
-          </main>
 
-          {/* Right Element Inspector */}
-          <aside className="lg:w-72 bg-[#141518] border-t lg:border-t-0 lg:border-l border-[#26282E] p-3.5 overflow-y-auto shrink-0 max-h-64 lg:max-h-none">
-            {selectedElement ? (
-              <div className="space-y-3.5">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#24262C]">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">
-                      {getUiElementTypeLabel(selectedElement.type)}
-                    </div>
-                    <div className="text-[11px] text-[#8B93A1]">
-                      {selectedElement.type === 'jump-button'
-                        ? 'Platformer only'
-                        : selectedElement.type === 'button'
-                        ? 'Interactive UI button'
-                        : selectedElement.type === 'decoration'
-                        ? selectedElement.detectTouch
-                          ? 'Touchable decoration'
-                          : 'Decorative only'
-                        : 'Adapts to player control'}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
+            {/* Bottom-Left Floating Layout Switcher Pill (matching Builda UI1 pill) */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute bottom-3 left-3 z-30"
+            >
+              {isLayoutPopoverOpen && (
+                <div className="mb-2 w-60 p-3 bg-[#171A23]/96 ring-1 ring-white/12 rounded-2xl shadow-2xl backdrop-blur-md space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#DAE2F9]">UI Layouts</span>
                     <button
                       type="button"
-                      onClick={handleDuplicateSelected}
-                      title="Duplicate element"
-                      aria-label="Duplicate element"
-                      className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#26282F] cursor-pointer"
+                      onClick={handleCreateLayout}
+                      className="m3-motion inline-flex items-center gap-1 h-6 px-2.5 bg-[#A8C7FA] text-[#062E6F] text-[10px] font-semibold rounded-full cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDeleteSelected}
-                      title="Delete element"
-                      aria-label="Delete element"
-                      className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-[#FCA5A5] hover:bg-[#2B1D1F] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Plus className="w-3 h-3" />
+                      <span>New</span>
                     </button>
                   </div>
-                </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="ui-el-name" className="block text-[11px] text-[#9CA3AF]">
-                    Element Name
-                  </label>
-                  <input
-                    id="ui-el-name"
-                    type="text"
-                    value={selectedElement.name}
-                    onChange={(e) => updateSelectedElement({ name: e.target.value })}
-                    maxLength={32}
-                    className="w-full h-8 px-2.5 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
-                  />
-                </div>
-
-                {selectedElement.type === 'move-button' && (
-                  <div className="space-y-1.5">
-                    <span className="block text-[11px] text-[#9CA3AF]">Direction</span>
-                    <div className="grid grid-cols-4 border border-[#2E3036] rounded-[3px] bg-[#0F1013] p-0.5">
-                      {(['left', 'right', 'up', 'down'] as UiMoveDirection[]).map((dir) => (
-                        <button
-                          key={dir}
-                          type="button"
-                          onClick={() => updateSelectedElement({ direction: dir })}
-                          className={`py-1.5 flex items-center justify-center rounded-[2px] cursor-pointer ${
-                            selectedElement.direction === dir
-                              ? 'bg-[#2E3138] text-white'
-                              : 'text-[#8B93A1] hover:text-white'
-                          }`}
-                          aria-label={`Direction ${dir}`}
-                        >
-                          <MoveDirectionIcon direction={dir} className="w-3.5 h-3.5" />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {(selectedElement.type === 'jump-button' ||
-                  selectedElement.type === 'button' ||
-                  selectedElement.type === 'decoration') && (
-                  <div className="space-y-1">
-                    <label htmlFor="ui-el-label" className="block text-[11px] text-[#9CA3AF]">
-                      Label
-                    </label>
-                    <input
-                      id="ui-el-label"
-                      type="text"
-                      value={selectedElement.label ?? ''}
-                      onChange={(e) => updateSelectedElement({ label: e.target.value })}
-                      placeholder={
-                        selectedElement.type === 'jump-button'
-                          ? 'JUMP'
-                          : selectedElement.type === 'button'
-                          ? 'ACTION'
-                          : 'Optional text'
-                      }
-                      maxLength={24}
-                      className="w-full h-8 px-2.5 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
-                    />
-                  </div>
-                )}
-
-                {selectedElement.type === 'decoration' && (
-                  <div className="pt-1 border-t border-[#24262C]">
-                    <label className="flex items-start gap-2.5 py-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedElement.detectTouch)}
-                        onChange={(e) =>
-                          updateSelectedElement({ detectTouch: e.target.checked })
-                        }
-                        className="mt-0.5 accent-[#E5E7EB] cursor-pointer"
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium text-white">
-                          Detect Touch
-                        </span>
-                        <span className="block text-[11px] text-[#8B93A1] leading-snug">
-                          Allow detecting whether this decoration was touched or held.
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-                )}
-
-                {selectedElement.type === 'decoration' || selectedElement.type === 'button' ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <label htmlFor="ui-el-w" className="block text-[11px] text-[#9CA3AF]">
-                        Width (px)
-                      </label>
-                      <input
-                        id="ui-el-w"
-                        type="number"
-                        min={28}
-                        max={320}
-                        value={selectedElement.width}
-                        onChange={(e) => {
-                          const v = Math.max(28, Math.min(320, Number(e.target.value) || 28));
-                          updateSelectedElement({ width: v });
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {layouts.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => {
+                          setCurrentLayoutId(l.id);
+                          setSelectedElementId(null);
+                          setIsLayoutPopoverOpen(false);
                         }}
-                        className="w-full h-8 px-2 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs font-mono tabular-nums text-white"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="ui-el-h" className="block text-[11px] text-[#9CA3AF]">
-                        Height (px)
-                      </label>
+                        className={`m3-motion w-full px-2.5 py-1.5 rounded-xl text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                          l.id === activeLayout.id
+                            ? 'bg-[#244075] text-[#D6E3FF]'
+                            : 'bg-[#1E222E] text-[#DAE2F9] hover:bg-[#262B3A]'
+                        }`}
+                      >
+                        <span className="truncate">{l.name}</span>
+                        <span className="text-[10px] font-mono tabular-nums opacity-75">
+                          {l.elements.length}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {isRenamingLayout ? (
+                    <div className="flex items-center gap-1">
                       <input
-                        id="ui-el-h"
-                        type="number"
-                        min={28}
-                        max={320}
-                        value={selectedElement.height}
-                        onChange={(e) => {
-                          const v = Math.max(28, Math.min(320, Number(e.target.value) || 28));
-                          updateSelectedElement({ height: v });
+                        type="text"
+                        value={layoutNameInput}
+                        onChange={(e) => setLayoutNameInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleCommitRenameLayout();
+                          if (e.key === 'Escape') setIsRenamingLayout(false);
                         }}
-                        className="w-full h-8 px-2 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs font-mono tabular-nums text-white"
+                        autoFocus
+                        maxLength={32}
+                        className="flex-1 min-w-0 h-7 px-2 bg-[#11131A] border border-[#A8C7FA]/60 rounded-lg text-xs text-white focus:outline-none"
                       />
+                      <button
+                        type="button"
+                        onClick={handleCommitRenameLayout}
+                        aria-label="Save UI layout name"
+                        className="w-7 h-7 flex items-center justify-center rounded-full bg-[#A8C7FA] text-[#062E6F] cursor-pointer shrink-0"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-[#9CA3AF]">Size</span>
-                      <span className="font-mono tabular-nums text-white">
-                        {selectedElement.width}px
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={40}
-                      max={220}
-                      value={selectedElement.width}
-                      onChange={(e) => {
-                        const sz = Number(e.target.value);
-                        updateSelectedElement({ width: sz, height: sz });
-                      }}
-                      aria-label="Element size"
-                      className="w-full accent-[#E5E7EB] cursor-pointer"
-                    />
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[#9CA3AF]">Opacity</span>
-                    <span className="font-mono tabular-nums text-white">
-                      {Math.round(selectedElement.opacity * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={15}
-                    max={100}
-                    value={Math.round(selectedElement.opacity * 100)}
-                    onChange={(e) =>
-                      updateSelectedElement({ opacity: Number(e.target.value) / 100 })
-                    }
-                    aria-label="Element opacity"
-                    className="w-full accent-[#E5E7EB] cursor-pointer"
-                  />
-                </div>
-
-                {(selectedElement.type === 'decoration' ||
-                  selectedElement.type === 'button') && (
-                  <div className="space-y-2 pt-2 border-t border-[#24262C]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-[#D1D5DB]">
-                        Image / Drawing
-                      </span>
-                      {assignedDecorationImage && (
+                  ) : (
+                    <div className="flex items-center gap-1 pt-1 border-t border-white/8">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLayoutNameInput(activeLayout.name);
+                          setIsRenamingLayout(true);
+                        }}
+                        className="flex-1 h-7 px-2 bg-[#1E222E] hover:bg-[#262B3A] rounded-full text-[11px] text-[#DAE2F9] inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Rename</span>
+                      </button>
+                      {layouts.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => updateSelectedElement({ spriteAssetId: undefined })}
-                          className="text-[11px] text-[#9CA3AF] hover:text-[#FCA5A5] cursor-pointer"
+                          onClick={handleDeleteLayout}
+                          aria-label="Delete UI layout"
+                          className="w-7 h-7 flex items-center justify-center rounded-full bg-[#5C1E24]/70 hover:bg-[#70262D] text-[#FFDAD6] cursor-pointer"
                         >
-                          Remove
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       )}
                     </div>
+                  )}
 
-                    <input
-                      ref={importInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImportImage}
-                      className="hidden"
-                    />
+                  <div className="pt-1 border-t border-white/8 space-y-1">
+                    <span className="block text-[10px] font-medium text-[#9CA4BA]">Presets</span>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleApplyPreset('platformer');
+                          setIsLayoutPopoverOpen(false);
+                        }}
+                        className="h-6 px-2.5 bg-[#1E222E] hover:bg-[#262B3A] rounded-full text-[10px] text-[#DAE2F9] cursor-pointer"
+                      >
+                        Platformer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleApplyPreset('topdown');
+                          setIsLayoutPopoverOpen(false);
+                        }}
+                        className="h-6 px-2.5 bg-[#1E222E] hover:bg-[#262B3A] rounded-full text-[10px] text-[#DAE2F9] cursor-pointer"
+                      >
+                        Joystick
+                      </button>
+                      {activeLayout.elements.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleApplyPreset('clear');
+                            setIsLayoutPopoverOpen(false);
+                          }}
+                          className="h-6 px-2.5 bg-[#5C1E24]/60 hover:bg-[#70262D] rounded-full text-[10px] text-[#FFDAD6] cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => importInputRef.current?.click()}
-                        className="inline-flex items-center gap-1 h-7 px-2 bg-[#25272E] hover:bg-[#30333C] border border-[#363942] rounded-[3px] text-[11px] text-[#E5E7EB] cursor-pointer"
-                      >
-                        <Upload className="w-3 h-3" />
-                        <span>Import</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowExistingPicker((v) => !v)}
-                        className="inline-flex items-center gap-1 h-7 px-2 bg-[#25272E] hover:bg-[#30333C] border border-[#363942] rounded-[3px] text-[11px] text-[#E5E7EB] cursor-pointer"
-                      >
-                        <Images className="w-3 h-3" />
-                        <span>Use Existing</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsCanvasSizeOpen(true)}
-                        className="inline-flex items-center gap-1 h-7 px-2 bg-[#E5E7EB] hover:bg-white rounded-[3px] text-[11px] font-semibold text-[#141517] cursor-pointer"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>Draw</span>
-                      </button>
+              <button
+                type="button"
+                onClick={() => setIsLayoutPopoverOpen((v) => !v)}
+                className="m3-motion m3-press h-8 px-4 rounded-full bg-[#244075]/95 hover:bg-[#2E4F8E] text-[#D6E3FF] ring-1 ring-[#A8C7FA]/50 text-xs font-semibold shadow-lg backdrop-blur-md inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>{activeLayout.name}</span>
+                <span className="text-[10px] font-mono tabular-nums opacity-80">
+                  ({activeLayout.elements.length})
+                </span>
+              </button>
+            </div>
+          </main>
+
+          {/* Right Element Inspector Drawer (shown when element is selected) */}
+          {selectedElement && (
+            <aside className="w-80 bg-[#171A23] border-l border-white/8 p-3.5 pt-16 overflow-y-auto shrink-0 z-20 space-y-2.5">
+              {/* Element Header */}
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/8">
+                <div className="min-w-0">
+                  <div className="font-display text-xs font-semibold text-white truncate">
+                    {selectedElement.name}
+                  </div>
+                  <div className="text-[11px] text-[#9CA4BA] truncate">
+                    {getUiElementTypeLabel(selectedElement.type)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDuplicateSelected}
+                    title="Duplicate element"
+                    aria-label="Duplicate element"
+                    className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/8 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteSelected}
+                    title="Delete element"
+                    aria-label="Delete element"
+                    className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24]/70 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedElementId(null)}
+                    title="Close inspector"
+                    aria-label="Close inspector"
+                    className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/8 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Basic Accordion Card */}
+              <div className="bg-[#1E222E] ring-1 ring-white/8 rounded-2xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => toggleInspectorSection('basic')}
+                  className="m3-motion w-full px-3 py-2 flex items-center justify-between text-left hover:bg-white/4 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-display text-xs font-semibold text-[#A8C7FA]">
+                    {openInspectorSections.basic ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                    <span>Basic Attributes</span>
+                  </span>
+                </button>
+                {openInspectorSections.basic && (
+                  <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-white/6">
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <label htmlFor="ui-el-name" className="text-[11px] text-[#9CA4BA] shrink-0">
+                        Name
+                      </label>
+                      <input
+                        id="ui-el-name"
+                        type="text"
+                        value={selectedElement.name}
+                        onChange={(e) => updateSelectedElement({ name: e.target.value })}
+                        maxLength={32}
+                        className="w-40 h-8 px-2.5 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white text-center focus:outline-none focus:border-[#A8C7FA]"
+                      />
                     </div>
 
-                    {error && <p className="text-[11px] text-[#F87171]">{error}</p>}
-
-                    {showExistingPicker && (
-                      <div className="bg-[#0F1013] border border-[#2E3036] rounded-[4px] p-2 space-y-2">
-                        <div className="relative">
-                          <Search className="w-3 h-3 text-[#8B93A1] absolute left-2 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="search"
-                            value={existingSearch}
-                            onChange={(e) => setExistingSearch(e.target.value)}
-                            placeholder="Search drawings..."
-                            className="w-full h-7 pl-7 pr-2 bg-[#16181D] border border-[#2E3036] rounded-[3px] text-[11px] text-white"
-                          />
-                        </div>
-                        <div className="grid grid-cols-4 gap-1 max-h-32 overflow-y-auto">
-                          {drawingAssets.map((img) => (
+                    {selectedElement.type === 'move-button' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#9CA4BA] shrink-0">Direction</span>
+                        <div className="grid grid-cols-4 ring-1 ring-white/8 rounded-full bg-[#11131A] p-0.5 gap-0.5 w-40">
+                          {(['left', 'right', 'up', 'down'] as UiMoveDirection[]).map((dir) => (
                             <button
-                              key={img.id}
+                              key={dir}
                               type="button"
-                              onClick={() => {
-                                updateSelectedElement({ spriteAssetId: img.id });
-                                setShowExistingPicker(false);
-                              }}
-                              className="aspect-square bg-[#181A1F] border border-[#2E3036] hover:border-white rounded-[2px] p-1 cursor-pointer"
+                              onClick={() => updateSelectedElement({ direction: dir })}
+                              className={`m3-motion py-1 flex items-center justify-center rounded-full cursor-pointer ${
+                                selectedElement.direction === dir
+                                  ? 'bg-[#244075] text-[#D6E3FF]'
+                                  : 'text-[#9CA4BA] hover:text-white'
+                              }`}
+                              aria-label={`Direction ${dir}`}
                             >
-                              <img
-                                src={img.dataUrl}
-                                alt={img.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-contain"
-                              />
+                              <MoveDirectionIcon direction={dir} className="w-3.5 h-3.5" />
                             </button>
                           ))}
                         </div>
                       </div>
                     )}
 
-                    {!assignedDecorationImage && (
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <span className="text-[11px] text-[#9CA3AF]">Panel Color</span>
+                    {(selectedElement.type === 'jump-button' ||
+                      selectedElement.type === 'interact-button' ||
+                      selectedElement.type === 'button' ||
+                      selectedElement.type === 'text' ||
+                      selectedElement.type === 'decoration') && (
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="ui-el-label" className="text-[11px] text-[#9CA4BA] shrink-0">
+                          {selectedElement.type === 'text' ? 'Text' : 'Label'}
+                        </label>
                         <input
-                          type="color"
-                          value={selectedElement.backgroundColor || '#1E2028'}
-                          onChange={(e) =>
-                            updateSelectedElement({
-                              backgroundColor: e.target.value.toUpperCase(),
-                            })
+                          id="ui-el-label"
+                          type="text"
+                          value={selectedElement.label ?? ''}
+                          onChange={(e) => updateSelectedElement({ label: e.target.value })}
+                          placeholder={
+                            selectedElement.type === 'jump-button'
+                              ? 'JUMP'
+                              : selectedElement.type === 'interact-button'
+                              ? 'INTERACT'
+                              : selectedElement.type === 'button'
+                              ? 'ACTION'
+                              : selectedElement.type === 'text'
+                              ? 'Score: 0'
+                              : 'Optional'
                           }
-                          aria-label="Decoration panel color"
-                          className="w-8 h-7 bg-transparent border border-[#34363C] rounded-[3px] cursor-pointer"
+                          maxLength={80}
+                          className="w-40 h-8 px-2.5 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white text-center focus:outline-none focus:border-[#A8C7FA]"
                         />
                       </div>
                     )}
-                  </div>
-                )}
 
-                {(selectedElement.type === 'button' ||
-                  (selectedElement.type === 'decoration' && selectedElement.detectTouch)) && (
-                  <div className="space-y-2 pt-2 border-t border-[#24262C]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-[#D1D5DB]">
-                        Scripts ({selectedElement.scripts?.length ?? 0})
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const existing = selectedElement.scripts ?? [];
-                            const created = createObjectScript(
-                              `Script ${existing.length + 1}`
-                            );
-                            updateSelectedElement({ scripts: [...existing, created] });
-                            setActiveScriptId(created.id);
-                            setIsScriptMenuOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 h-6 px-2 bg-[#25272E] hover:bg-[#30333C] border border-[#363942] rounded-[3px] text-[10px] font-medium text-white cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>New</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveScriptId(selectedElement.scripts?.[0]?.id ?? null);
-                            setIsScriptMenuOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 h-6 px-2 bg-[#E5E7EB] hover:bg-white rounded-[3px] text-[10px] font-semibold text-[#141517] cursor-pointer"
-                        >
-                          <Code2 className="w-3 h-3" />
-                          <span>Menu</span>
-                        </button>
-                      </div>
-                    </div>
-                    {(selectedElement.scripts?.length ?? 0) > 0 && (
-                      <div className="space-y-1 max-h-28 overflow-y-auto">
-                        {selectedElement.scripts?.map((sc) => (
-                          <button
-                            key={sc.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveScriptId(sc.id);
-                              setIsScriptMenuOpen(true);
-                            }}
-                            className="w-full h-7 px-2 bg-[#0F1013] hover:bg-[#1E2028] border border-[#2E3036] rounded-[3px] flex items-center justify-between gap-2 text-left text-[11px] text-white cursor-pointer"
-                          >
-                            <span className="truncate">{sc.name}</span>
-                            <span className="text-[10px] text-[#8B93A1] shrink-0">
-                              {sc.enabled ? 'On' : 'Off'}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
+                    {selectedElement.type === 'interact-button' && (
+                      <p className="text-[10px] text-[#34D399]/90 leading-relaxed pt-0.5">
+                        Solo aparece en el juego cuando el jugador está cerca de un objeto con el componente Interacción.
+                      </p>
+                    )}
+
+                    {selectedElement.type === 'decoration' && (
+                      <label className="flex items-center justify-between gap-2 pt-0.5 cursor-pointer">
+                        <span className="text-[11px] text-[#C4C9D6]">Detect Touch</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedElement.detectTouch)}
+                          onChange={(e) =>
+                            updateSelectedElement({ detectTouch: e.target.checked })
+                          }
+                          className="w-4 h-4 accent-[#A8C7FA] cursor-pointer"
+                        />
+                      </label>
                     )}
                   </div>
                 )}
               </div>
-            ) : (
-              <div className="text-xs text-[#8B93A1] space-y-1.5">
-                <p className="font-medium text-[#D1D5DB]">No element selected</p>
-                <p className="text-[11px] leading-relaxed">
-                  Click an element on the screen to move, resize (drag its bottom-right handle or use the slider), or customize it.
-                </p>
+
+              {/* Text Style Accordion */}
+              {selectedElement.type === 'text' && (
+                <div className="bg-[#1E222E] ring-1 ring-white/8 rounded-2xl overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleInspectorSection('text')}
+                    className="m3-motion w-full px-3 py-2 flex items-center justify-between text-left hover:bg-white/4 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-display text-xs font-semibold text-[#A8C7FA]">
+                      {openInspectorSections.text ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      )}
+                      <span>Typography</span>
+                    </span>
+                  </button>
+                  {openInspectorSections.text && (
+                    <div className="px-3 pb-3 pt-1.5 space-y-2.5 border-t border-white/6">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#9CA4BA]">Font Size</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono tabular-nums text-white">
+                              {selectedElement.fontSize
+                                ? `${selectedElement.fontSize}px`
+                                : `Auto (${Math.max(10, Math.min(64, Math.round(selectedElement.height * 0.54)))}px)`}
+                            </span>
+                            {selectedElement.fontSize !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() => updateSelectedElement({ fontSize: undefined })}
+                                className="text-[10px] text-[#A8C7FA] hover:underline cursor-pointer"
+                              >
+                                Auto
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={72}
+                          value={
+                            selectedElement.fontSize ??
+                            Math.max(10, Math.min(64, Math.round(selectedElement.height * 0.54)))
+                          }
+                          onChange={(e) =>
+                            updateSelectedElement({ fontSize: Number(e.target.value) })
+                          }
+                          aria-label="Text font size"
+                          className="m3-slider w-full cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#9CA4BA]">Alignment</span>
+                        <div className="grid grid-cols-3 ring-1 ring-white/8 rounded-full bg-[#11131A] p-0.5 gap-0.5 w-32">
+                          {(
+                            [
+                              { id: 'left', icon: AlignLeft, label: 'Left' },
+                              { id: 'center', icon: AlignCenter, label: 'Center' },
+                              { id: 'right', icon: AlignRight, label: 'Right' },
+                            ] as const
+                          ).map((opt) => {
+                            const Icon = opt.icon;
+                            const active = (selectedElement.textAlign || 'center') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => updateSelectedElement({ textAlign: opt.id })}
+                                aria-label={`Align ${opt.label}`}
+                                className={`m3-motion py-1 flex items-center justify-center rounded-full cursor-pointer ${
+                                  active
+                                    ? 'bg-[#244075] text-[#D6E3FF]'
+                                    : 'text-[#9CA4BA] hover:text-white'
+                                }`}
+                              >
+                                <Icon className="w-3.5 h-3.5" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#9CA4BA]">Text Color</span>
+                        <input
+                          type="color"
+                          value={selectedElement.textColor || '#FFFFFF'}
+                          onChange={(e) =>
+                            updateSelectedElement({ textColor: e.target.value.toUpperCase() })
+                          }
+                          aria-label="Text color"
+                          className="w-8 h-7 bg-transparent border border-white/15 rounded-xl cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#9CA4BA]">Background</span>
+                        <div className="flex items-center gap-1.5">
+                          {selectedElement.backgroundColor ? (
+                            <>
+                              <input
+                                type="color"
+                                value={selectedElement.backgroundColor}
+                                onChange={(e) =>
+                                  updateSelectedElement({
+                                    backgroundColor: e.target.value.toUpperCase(),
+                                  })
+                                }
+                                aria-label="Text background color"
+                                className="w-8 h-7 bg-transparent border border-white/15 rounded-xl cursor-pointer"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => updateSelectedElement({ backgroundColor: undefined })}
+                                className="text-[10px] text-[#9CA4BA] hover:text-[#FFDAD6] cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => updateSelectedElement({ backgroundColor: '#141517' })}
+                              className="h-7 px-3 bg-[#262B3A] hover:bg-[#303749] rounded-full text-[10px] font-medium text-[#DAE2F9] cursor-pointer"
+                            >
+                              Add Fill
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Size & Opacity Accordion */}
+              <div className="bg-[#1E222E] ring-1 ring-white/8 rounded-2xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => toggleInspectorSection('dimensions')}
+                  className="m3-motion w-full px-3 py-2 flex items-center justify-between text-left hover:bg-white/4 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-display text-xs font-semibold text-[#A8C7FA]">
+                    {openInspectorSections.dimensions ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                    <span>Size &amp; Opacity</span>
+                  </span>
+                </button>
+                {openInspectorSections.dimensions && (
+                  <div className="px-3 pb-3 pt-1.5 space-y-2.5 border-t border-white/6">
+                    {selectedElement.type !== 'joystick' ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#9CA4BA] shrink-0">Size (W × H)</span>
+                        <div className="flex items-center gap-1.5 w-40">
+                          <input
+                            id="ui-el-w"
+                            type="number"
+                            min={28}
+                            max={480}
+                            aria-label="Width (px)"
+                            value={selectedElement.width}
+                            onChange={(e) => {
+                              const v = Math.max(28, Math.min(480, Number(e.target.value) || 28));
+                              updateSelectedElement({ width: v });
+                            }}
+                            className="w-full h-8 px-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono tabular-nums text-white text-center focus:outline-none focus:border-[#A8C7FA]"
+                          />
+                          <input
+                            id="ui-el-h"
+                            type="number"
+                            min={24}
+                            max={360}
+                            aria-label="Height (px)"
+                            value={selectedElement.height}
+                            onChange={(e) => {
+                              const v = Math.max(24, Math.min(360, Number(e.target.value) || 24));
+                              updateSelectedElement({ height: v });
+                            }}
+                            className="w-full h-8 px-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono tabular-nums text-white text-center focus:outline-none focus:border-[#A8C7FA]"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#9CA4BA]">Size</span>
+                          <span className="font-mono tabular-nums text-white">
+                            {selectedElement.width}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={40}
+                          max={240}
+                          value={selectedElement.width}
+                          onChange={(e) => {
+                            const sz = Number(e.target.value);
+                            updateSelectedElement({ width: sz, height: sz });
+                          }}
+                          aria-label="Element size"
+                          className="m3-slider w-full cursor-pointer"
+                        />
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#9CA4BA]">Opacity</span>
+                        <span className="font-mono tabular-nums text-white">
+                          {Math.round(selectedElement.opacity * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={15}
+                        max={100}
+                        value={Math.round(selectedElement.opacity * 100)}
+                        onChange={(e) =>
+                          updateSelectedElement({ opacity: Number(e.target.value) / 100 })
+                        }
+                        aria-label="Element opacity"
+                        className="m3-slider w-full cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </aside>
+
+              {/* Image / Drawing Accordion */}
+              {(selectedElement.type === 'decoration' ||
+                selectedElement.type === 'button') && (
+                <div className="bg-[#1E222E] ring-1 ring-white/8 rounded-2xl overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleInspectorSection('sprite')}
+                    className="m3-motion w-full px-3 py-2 flex items-center justify-between text-left hover:bg-white/4 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-display text-xs font-semibold text-[#A8C7FA]">
+                      {openInspectorSections.sprite ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      )}
+                      <span>Texture / Drawing</span>
+                    </span>
+                    {assignedDecorationImage && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateSelectedElement({ spriteAssetId: undefined });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.stopPropagation();
+                            updateSelectedElement({ spriteAssetId: undefined });
+                          }
+                        }}
+                        className="text-[10px] text-[#FFB4AB] hover:underline"
+                      >
+                        Clear
+                      </span>
+                    )}
+                  </button>
+                  {openInspectorSections.sprite && (
+                    <div className="px-3 pb-3 pt-1.5 space-y-2.5 border-t border-white/6">
+                      <input
+                        ref={importInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImportImage}
+                        className="hidden"
+                      />
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => importInputRef.current?.click()}
+                          className="m3-motion m3-press inline-flex items-center gap-1 h-7 px-2.5 bg-[#262B3A] hover:bg-[#303749] rounded-full text-[11px] text-[#DAE2F9] hover:text-white cursor-pointer"
+                        >
+                          <Upload className="w-3 h-3" />
+                          <span>Import</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowExistingPicker((v) => !v)}
+                          className="m3-motion m3-press inline-flex items-center gap-1 h-7 px-2.5 bg-[#262B3A] hover:bg-[#303749] rounded-full text-[11px] text-[#DAE2F9] hover:text-white cursor-pointer"
+                        >
+                          <Images className="w-3 h-3" />
+                          <span>Use Existing</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsCanvasSizeOpen(true)}
+                          className="m3-motion m3-press inline-flex items-center gap-1 h-7 px-2.5 bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full text-[11px] font-semibold text-[#062E6F] cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Draw</span>
+                        </button>
+                      </div>
+
+                      {error && <p className="text-[11px] text-[#FFB4AB]">{error}</p>}
+
+                      {showExistingPicker && (
+                        <div className="bg-[#11131A] ring-1 ring-white/8 rounded-2xl p-2 space-y-2">
+                          <div className="relative">
+                            <Search className="w-3 h-3 text-[#9CA4BA] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="search"
+                              value={existingSearch}
+                              onChange={(e) => setExistingSearch(e.target.value)}
+                              placeholder="Search drawings..."
+                              className="w-full h-7 pl-7 pr-2.5 bg-[#171A23] border border-white/10 rounded-full text-[11px] text-white focus:outline-none focus:border-[#A8C7FA]"
+                            />
+                          </div>
+                          <div className="grid grid-cols-4 gap-1.5 max-h-32 overflow-y-auto">
+                            {drawingAssets.map((img) => (
+                              <button
+                                key={img.id}
+                                type="button"
+                                onClick={() => {
+                                  updateSelectedElement({ spriteAssetId: img.id });
+                                  setShowExistingPicker(false);
+                                }}
+                                className="aspect-square bg-[#1E222E] ring-1 ring-white/10 hover:ring-[#A8C7FA] rounded-xl p-1 cursor-pointer"
+                              >
+                                <img
+                                  src={img.dataUrl}
+                                  alt={img.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-contain"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {!assignedDecorationImage && (
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[11px] text-[#9CA4BA]">Panel Color</span>
+                          <input
+                            type="color"
+                            value={selectedElement.backgroundColor || '#1E2028'}
+                            onChange={(e) =>
+                              updateSelectedElement({
+                                backgroundColor: e.target.value.toUpperCase(),
+                              })
+                            }
+                            aria-label="Decoration panel color"
+                            className="w-8 h-7 bg-transparent border border-white/15 rounded-xl cursor-pointer"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Scripts Accordion */}
+              {(selectedElement.type === 'button' ||
+                selectedElement.type === 'decoration') && (
+                <div className="bg-[#1E222E] ring-1 ring-white/8 rounded-2xl overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleInspectorSection('scripts')}
+                    className="m3-motion w-full px-3 py-2 flex items-center justify-between text-left hover:bg-white/4 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-display text-xs font-semibold text-[#A8C7FA]">
+                      {openInspectorSections.scripts ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      )}
+                      <span>Scripts ({selectedElement.scripts?.length ?? 0})</span>
+                    </span>
+                  </button>
+                  {openInspectorSections.scripts && (
+                    <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-white/6">
+                      {selectedElement.type === 'button' || selectedElement.detectTouch ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const existing = selectedElement.scripts ?? [];
+                              const created = createObjectScript(
+                                `On Touch ${existing.length + 1}`,
+                                true,
+                                'on-touch-down'
+                              );
+                              updateSelectedElement({ scripts: [...existing, created] });
+                              setActiveScriptId(created.id);
+                              setIsScriptMenuOpen(true);
+                            }}
+                            className="m3-motion flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 bg-[#1E4B35]/75 hover:bg-[#255E42] rounded-full text-[10px] font-semibold text-[#B8F3CD] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>On Touch</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const existing = selectedElement.scripts ?? [];
+                              const created = createObjectScript(
+                                `On Release ${existing.length + 1}`,
+                                true,
+                                'on-touch-up'
+                              );
+                              updateSelectedElement({ scripts: [...existing, created] });
+                              setActiveScriptId(created.id);
+                              setIsScriptMenuOpen(true);
+                            }}
+                            className="m3-motion flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 bg-[#1E4B35]/75 hover:bg-[#255E42] rounded-full text-[10px] font-semibold text-[#B8F3CD] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>On Release</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const existing = selectedElement.scripts ?? [];
+                              const created = createObjectScript(
+                                `Script ${existing.length + 1}`,
+                                true,
+                                'on-tick'
+                              );
+                              updateSelectedElement({ scripts: [...existing, created] });
+                              setActiveScriptId(created.id);
+                              setIsScriptMenuOpen(true);
+                            }}
+                            className="m3-motion flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 bg-[#1E4B35]/75 hover:bg-[#255E42] rounded-full text-[10px] font-semibold text-[#B8F3CD] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>On Frame</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const existing = selectedElement.scripts ?? [];
+                              const created = createObjectScript(
+                                `On Broadcast ${existing.length + 1}`,
+                                true,
+                                'on-broadcast'
+                              );
+                              updateSelectedElement({ scripts: [...existing, created] });
+                              setActiveScriptId(created.id);
+                              setIsScriptMenuOpen(true);
+                            }}
+                            className="m3-motion flex-1 inline-flex items-center justify-center gap-1 h-7 px-2.5 bg-[#1E4B35]/75 hover:bg-[#255E42] rounded-full text-[10px] font-semibold text-[#B8F3CD] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>On Broadcast</span>
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveScriptId(selectedElement.scripts?.[0]?.id ?? null);
+                          setIsScriptMenuOpen(true);
+                        }}
+                        className="m3-motion w-full inline-flex items-center justify-center gap-1 h-7 px-2.5 bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full text-[11px] font-semibold text-[#062E6F] cursor-pointer"
+                      >
+                        <Code2 className="w-3 h-3" />
+                        <span>Open Script Editor</span>
+                      </button>
+                      {(selectedElement.scripts?.length ?? 0) > 0 && (
+                        <div className="space-y-1 max-h-28 overflow-y-auto">
+                          {selectedElement.scripts?.map((sc) => (
+                            <button
+                              key={sc.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveScriptId(sc.id);
+                                setIsScriptMenuOpen(true);
+                              }}
+                              className="m3-motion w-full h-8 px-3 bg-[#11131A] hover:bg-[#262B3A] ring-1 ring-white/6 rounded-xl flex items-center justify-between gap-2 text-left text-[11px] text-white cursor-pointer"
+                            >
+                              <span className="truncate">{sc.name}</span>
+                              <span className="text-[10px] text-[#9CA4BA] shrink-0">
+                                {sc.enabled ? 'On' : 'Off'}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </aside>
+          )}
         </div>
+
+        {/* Bottom Builda UI Shelf Sheet */}
+        <section
+          aria-label="UI Elements Shelf"
+          className="bg-[#171A23] border-t border-white/10 rounded-t-[28px] shadow-[0_-12px_36px_rgba(0,0,0,0.45)] shrink-0 z-30"
+        >
+          {/* Collapse Handle */}
+          <div className="flex justify-center pt-2 pb-1">
+            <button
+              type="button"
+              onClick={() => setIsShelfCollapsed((v) => !v)}
+              aria-label={isShelfCollapsed ? 'Expand UI shelf' : 'Collapse UI shelf'}
+              className="w-12 h-1.5 rounded-full bg-white/20 hover:bg-white/40 cursor-pointer"
+            />
+          </div>
+
+          {/* Tab Header & Placed Elements Strip */}
+          <div className="px-4 sm:px-5 pb-2 flex items-center justify-between gap-3 border-b border-white/6">
+            <div className="flex items-center gap-4">
+              <span className="relative py-1 text-xs font-semibold text-white">
+                UI
+                <span className="absolute left-0 right-0 -bottom-2 h-[2.5px] rounded-full bg-[#A8C7FA]" />
+              </span>
+              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[60vw]">
+                {activeLayout.elements.map((el) => (
+                  <button
+                    key={el.id}
+                    type="button"
+                    onClick={() => setSelectedElementId(el.id)}
+                    className={`m3-motion h-6 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                      el.id === selectedElementId
+                        ? 'bg-[#244075] text-[#D6E3FF] ring-1 ring-[#A8C7FA]/50'
+                        : 'bg-[#1E222E] text-[#9CA4BA] hover:text-white'
+                    }`}
+                  >
+                    {el.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <span className="text-[11px] font-mono tabular-nums text-[#9CA4BA] shrink-0">
+              {activeLayout.elements.length} items
+            </span>
+          </div>
+
+          {!isShelfCollapsed && (
+            <div className="px-4 sm:px-5 py-3 flex items-center gap-2.5 overflow-x-auto">
+              {/* Leading Builda + Quick Presets Trigger */}
+              <button
+                type="button"
+                onClick={() => setIsLayoutPopoverOpen((v) => !v)}
+                aria-label="UI Layout & Presets"
+                title="UI Layouts & Presets"
+                className="m3-motion m3-press w-16 h-16 rounded-2xl bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] flex items-center justify-center shrink-0 shadow-md cursor-pointer"
+              >
+                <Plus className="w-6 h-6 stroke-[2.5]" />
+              </button>
+
+              {(
+                [
+                  {
+                    label: 'Text',
+                    icon: Type,
+                    onClick: () => handleAddElement('text'),
+                  },
+                  {
+                    label: 'Button',
+                    icon: MousePointerClick,
+                    onClick: () => handleAddElement('button'),
+                  },
+                  {
+                    label: 'Panel',
+                    icon: Sparkles,
+                    onClick: () => handleAddElement('decoration'),
+                  },
+                  {
+                    label: 'Joystick',
+                    icon: Gamepad2,
+                    onClick: () => handleAddElement('joystick'),
+                  },
+                  {
+                    label: 'Move',
+                    icon: ArrowRight,
+                    onClick: () => handleAddElement('move-button', { direction: 'right' }),
+                  },
+                  {
+                    label: 'Jump',
+                    icon: ArrowUp,
+                    onClick: () => handleAddElement('jump-button'),
+                  },
+                  {
+                    label: 'Interact',
+                    icon: Hand,
+                    onClick: () => handleAddElement('interact-button'),
+                  },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onClick}
+                    className="m3-motion m3-press relative w-16 h-16 rounded-2xl bg-[#1E222E] hover:bg-[#262B3A] ring-1 ring-white/10 hover:ring-[#A8C7FA]/55 overflow-hidden flex flex-col items-center justify-center pb-4 shrink-0 cursor-pointer"
+                  >
+                    <Icon className="w-5 h-5 text-[#A8C7FA]" aria-hidden="true" />
+                    <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#244075] text-[#D6E3FF] flex items-center justify-center">
+                      <Settings className="w-2.5 h-2.5" aria-hidden="true" />
+                    </span>
+                    <span className="absolute inset-x-0 bottom-0 bg-[#0B0D12]/80 px-1 py-0.5 text-[10px] font-medium text-white text-center truncate">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
 
       <CanvasSizeModal
@@ -1358,8 +1902,15 @@ export function GameUiEditorModal({
         <ScriptEditorModal
           isOpen={isScriptMenuOpen}
           ownerLabel={selectedElement.name}
+          ownerContext="ui"
+          ownerHasTouchable={
+            selectedElement.type === 'button' || Boolean(selectedElement.detectTouch)
+          }
           scripts={selectedElement.scripts ?? []}
           initialScriptId={activeScriptId}
+          variables={variables}
+          variableTables={variableTables}
+          universalAssets={allAssets}
           onClose={() => setIsScriptMenuOpen(false)}
           onChangeScripts={(nextScripts: ObjectScript[]) =>
             updateSelectedElement({ scripts: nextScripts })

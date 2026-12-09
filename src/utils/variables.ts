@@ -1,6 +1,7 @@
 import type {
   CoordinatesValue,
   GameVariable,
+  GameVariableGroup,
   GameVariableTable,
   VariableTableColumn,
   VariableTableRow,
@@ -8,6 +9,8 @@ import type {
   VariableValueType,
 } from '../types/project';
 import { normalizeHex } from './color';
+
+export const DEFAULT_VARIABLE_GROUP_ID = 'group-general';
 
 export const VARIABLE_TYPE_OPTIONS: {
   id: VariableValueType;
@@ -77,6 +80,22 @@ function isValidVariableType(t: unknown): t is VariableValueType {
   );
 }
 
+export function normalizeVariableGroups(raw: unknown): GameVariableGroup[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const result: GameVariableGroup[] = [];
+  raw.forEach((g, idx) => {
+    if (!g || typeof g !== 'object') return;
+    const obj = g as Partial<GameVariableGroup>;
+    const id = String(obj.id || `group-${idx + 1}-${Date.now()}`).trim();
+    if (!id || seenIds.has(id)) return;
+    seenIds.add(id);
+    const name = String(obj.name || `Set ${idx + 1}`).trim() || `Set ${idx + 1}`;
+    result.push({ id, name });
+  });
+  return result;
+}
+
 export function normalizeVariables(raw: unknown): GameVariable[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -90,6 +109,10 @@ export function normalizeVariables(raw: unknown): GameVariable[] {
         type,
         value: normalizeVariableValue(type, obj.value),
         savePermanently: Boolean(obj.savePermanently),
+        groupId:
+          typeof obj.groupId === 'string' && obj.groupId.trim()
+            ? obj.groupId.trim()
+            : undefined,
       };
     });
 }
@@ -139,10 +162,42 @@ export function normalizeVariableTables(raw: unknown): GameVariableTable[] {
         id: String(obj.id || `tbl-${tIdx}-${Date.now()}`),
         name: String(obj.name || `Table ${tIdx + 1}`).trim() || `Table ${tIdx + 1}`,
         savePermanently: Boolean(obj.savePermanently),
+        groupId:
+          typeof obj.groupId === 'string' && obj.groupId.trim()
+            ? obj.groupId.trim()
+            : undefined,
         columns,
         rows,
       };
     });
+}
+
+/**
+ * Ensures every variable belongs to a valid variable set, creating a fallback set when needed.
+ */
+export function reconcileVariableSets(
+  rawGroups: unknown,
+  rawVariables: unknown
+): { groups: GameVariableGroup[]; variables: GameVariable[] } {
+  const groups = normalizeVariableGroups(rawGroups);
+  const variables = normalizeVariables(rawVariables);
+  const groupIds = new Set(groups.map((g) => g.id));
+
+  const hasOrphans = variables.some((v) => !v.groupId || !groupIds.has(v.groupId));
+  let fallbackGroupId = groups[0]?.id;
+
+  if (hasOrphans && !fallbackGroupId) {
+    fallbackGroupId = DEFAULT_VARIABLE_GROUP_ID;
+    groups.unshift({ id: fallbackGroupId, name: 'General' });
+    groupIds.add(fallbackGroupId);
+  }
+
+  const normalizedVars = variables.map((v) => ({
+    ...v,
+    groupId: v.groupId && groupIds.has(v.groupId) ? v.groupId : fallbackGroupId,
+  }));
+
+  return { groups, variables: normalizedVars };
 }
 
 /**

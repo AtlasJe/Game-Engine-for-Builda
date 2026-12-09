@@ -1,9 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Database, FolderOpen, Grid3X3, LocateFixed, Play, Plus, Settings, Upload } from 'lucide-react';
-import type { UniversalAsset } from '../types/asset';
-import type { GameMap, GameProject, GameVariable, GameVariableTable } from '../types/project';
-import { BuildaExportModal } from './BuildaExportModal';
+import {
+  ArrowLeft,
+  Database,
+  Download,
+  FolderOpen,
+  Grid3X3,
+  LocateFixed,
+  Lock,
+  Play,
+  Plus,
+  Settings,
+} from 'lucide-react';
+import type { CustomComponentDefinition, UniversalAsset } from '../types/asset';
+import type {
+  GameMap,
+  GameProject,
+  GameTeam,
+  GameUiLayout,
+  GameVariable,
+  GameVariableGroup,
+  GameVariableTable,
+} from '../types/project';
+import { downloadProjectExportFile } from '../utils/projectIo';
 import { GameRunModal } from './GameRunModal';
+import { GameUiEditorModal } from './GameUiEditorModal';
 import { MapGridCanvas } from './MapGridCanvas';
 import { MapSettingsModal } from './MapSettingsModal';
 import { NewMapModal } from './NewMapModal';
@@ -17,7 +37,14 @@ interface ProjectViewportProps {
   onOpenProjectSettings: () => void;
   onSaveAsset: (asset: UniversalAsset) => Promise<void> | void;
   onDeleteAsset: (assetId: string) => Promise<void> | void;
-  onUpdateVariables: (variables: GameVariable[], variableTables: GameVariableTable[]) => void;
+  onSaveCustomComponent?: (def: CustomComponentDefinition) => void;
+  onUpdateVariables: (
+    variables: GameVariable[],
+    variableTables: GameVariableTable[],
+    variableGroups: GameVariableGroup[]
+  ) => void;
+  onUpdateUiLayouts?: (uiLayouts: GameUiLayout[], activeUiLayoutId: string) => void;
+  onUpdateTeams?: (teams: GameTeam[]) => void;
   onAddMap: (name: string, x: number, y: number, gridCols: number, gridRows: number) => void;
   onMoveMap: (mapId: string, x: number, y: number) => void;
   onUpdateMap: (
@@ -31,6 +58,11 @@ interface ProjectViewportProps {
       cameraFocusX?: number;
       cameraFocusY?: number;
       mainActorPlacementId?: string | null;
+      cameraConstrained?: boolean;
+      resetOnExit?: boolean;
+      mirrorMode?: boolean;
+      scripts?: GameMap['scripts'];
+      components?: GameMap['components'];
     }
   ) => void;
   onUpdateMapData: (
@@ -47,6 +79,11 @@ interface ProjectViewportProps {
         | 'cameraFocusX'
         | 'cameraFocusY'
         | 'mainActorPlacementId'
+        | 'cameraConstrained'
+        | 'resetOnExit'
+        | 'mirrorMode'
+        | 'scripts'
+        | 'components'
         | 'layers'
         | 'placements'
       >
@@ -81,7 +118,10 @@ export function ProjectViewport({
   onOpenProjectSettings,
   onSaveAsset,
   onDeleteAsset,
+  onSaveCustomComponent,
   onUpdateVariables,
+  onUpdateUiLayouts,
+  onUpdateTeams,
   onAddMap,
   onMoveMap,
   onUpdateMap,
@@ -90,8 +130,8 @@ export function ProjectViewport({
 }: ProjectViewportProps) {
   const [openedMapId, setOpenedMapId] = useState<string | null>(null);
   const [runModalMapId, setRunModalMapId] = useState<string | null>(null);
-  const [isExportOpen, setIsExportOpen] = useState(false);
   const [isVariablesOpen, setIsVariablesOpen] = useState(false);
+  const [isUiEditorOpen, setIsUiEditorOpen] = useState(false);
   const [isNewMapOpen, setIsNewMapOpen] = useState(false);
   const [editingMap, setEditingMap] = useState<GameMap | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -117,7 +157,16 @@ export function ProjectViewport({
   const openedMap = project.maps.find((m) => m.id === openedMapId) ?? null;
 
   useEffect(() => {
-    if (openedMap || runModalMapId || isExportOpen || isVariablesOpen || isNewMapOpen || editingMap) return;
+    if (
+      openedMap ||
+      runModalMapId ||
+      isVariablesOpen ||
+      isUiEditorOpen ||
+      isNewMapOpen ||
+      editingMap
+    ) {
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onBack();
@@ -131,7 +180,7 @@ export function ProjectViewport({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [openedMap, runModalMapId, isExportOpen, isVariablesOpen, isNewMapOpen, editingMap, onBack]);
+  }, [openedMap, runModalMapId, isVariablesOpen, isUiEditorOpen, isNewMapOpen, editingMap, onBack]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -201,7 +250,8 @@ export function ProjectViewport({
         const drag = mapDragRef.current;
         const dx = (e.clientX - drag.startClientX) / zoomRef.current;
         const dy = (e.clientY - drag.startClientY) / zoomRef.current;
-        const hasDragged = drag.hasDragged || Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 5;
+        const hasDragged =
+          drag.hasDragged || Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 5;
         const next: MapDragState = {
           ...drag,
           currentX: Math.round(drag.initialX + dx),
@@ -266,9 +316,16 @@ export function ProjectViewport({
           textureFilter={project.textureFilter}
           map={openedMap}
           universalAssets={universalAssets}
+          customComponents={project.customComponents ?? []}
+          onSaveCustomComponent={onSaveCustomComponent}
+          variables={project.variables ?? []}
+          variableTables={project.variableTables ?? []}
+          teams={project.teams ?? []}
+          onUpdateTeams={onUpdateTeams}
           onBack={() => setOpenedMapId(null)}
           onOpenAssets={onOpenAssets}
           onOpenVariables={() => setIsVariablesOpen(true)}
+          onOpenUiEditor={() => setIsUiEditorOpen(true)}
           onOpenProjectSettings={onOpenProjectSettings}
           onRunMap={() => setRunModalMapId(openedMap.id)}
           onSaveAsset={onSaveAsset}
@@ -289,9 +346,26 @@ export function ProjectViewport({
           project={project}
           universalAssets={universalAssets}
           onClose={() => setIsVariablesOpen(false)}
-          onSave={(variables, variableTables) => {
-            onUpdateVariables(variables, variableTables);
+          onSave={(variables, variableTables, variableGroups) => {
+            onUpdateVariables(variables, variableTables, variableGroups);
             setIsVariablesOpen(false);
+          }}
+        />
+
+        <GameUiEditorModal
+          isOpen={isUiEditorOpen}
+          uiLayouts={project.uiLayouts}
+          activeUiLayoutId={project.activeUiLayoutId}
+          allAssets={universalAssets}
+          textureFilter={project.textureFilter}
+          projectOrientation={project.orientation}
+          variables={project.variables ?? []}
+          variableTables={project.variableTables ?? []}
+          onSaveAsset={onSaveAsset}
+          onClose={() => setIsUiEditorOpen(false)}
+          onApply={(nextLayouts, nextActiveId) => {
+            onUpdateUiLayouts?.(nextLayouts, nextActiveId);
+            setIsUiEditorOpen(false);
           }}
         />
       </>
@@ -350,14 +424,16 @@ export function ProjectViewport({
   const handleMapPointerDown = (e: React.PointerEvent<HTMLDivElement>, map: GameMap) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    const startX = map.x ?? 48;
+    const startY = map.y ?? 48;
     const initial: MapDragState = {
       mapId: map.id,
       startClientX: e.clientX,
       startClientY: e.clientY,
-      initialX: map.x,
-      initialY: map.y,
-      currentX: map.x,
-      currentY: map.y,
+      initialX: startX,
+      initialY: startY,
+      currentX: startX,
+      currentY: startY,
       hasDragged: false,
     };
     mapDragRef.current = initial;
@@ -370,59 +446,23 @@ export function ProjectViewport({
     gridRows: number
   ) => {
     const offsetIndex = project.maps.length;
-    const x = Math.round((48 - pan.x) / zoom + (offsetIndex % 3) * 28);
-    const y = Math.round((48 - pan.y) / zoom + offsetIndex * 36);
+    const x = Math.round((72 - pan.x) / zoom + (offsetIndex % 3) * 32);
+    const y = Math.round((88 - pan.y) / zoom + offsetIndex * 40);
     onAddMap(name, x, y, gridCols, gridRows);
     setIsNewMapOpen(false);
   };
 
   return (
     <div
-      className="min-h-screen w-full bg-black text-white flex flex-col p-3 sm:p-4 gap-3"
+      className="relative h-screen w-full overflow-hidden bg-[#0B0D12] text-[#E4E6F0] select-none"
       aria-label={`Workspace for ${project.name}`}
     >
-      <header className="h-10 flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to projects"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[3px] bg-[#17181B] hover:bg-[#23252A] border border-[#2D2F36] text-xs font-medium text-[#E5E7EB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Back</span>
-          </button>
-
-          <span className="text-xs font-medium text-[#D1D5DB] truncate">
-            {project.name}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          {(pan.x !== 0 || pan.y !== 0 || Math.abs(zoom - 1) > 0.01) && (
-            <button
-              type="button"
-              onClick={() => {
-                setPan({ x: 0, y: 0 });
-                setZoom(1);
-              }}
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[3px] bg-[#17181B] hover:bg-[#23252A] border border-[#2D2F36] text-[11px] font-medium text-[#D1D5DB] hover:text-white transition-colors cursor-pointer"
-            >
-              <LocateFixed className="w-3 h-3" aria-hidden="true" />
-              <span>Reset View ({Math.round(zoom * 100)}%)</span>
-            </button>
-          )}
-          <span className="text-xs text-[#8B93A1] font-mono tabular-nums whitespace-nowrap">
-            {project.maps.length} {project.maps.length === 1 ? 'map' : 'maps'}
-          </span>
-        </div>
-      </header>
-
+      {/* Full-Bleed Spatial World Map Canvas */}
       <main
         ref={viewportRef}
         onPointerDown={handleWorkspacePointerDown}
         onContextMenu={(e) => e.preventDefault()}
-        className={`flex-1 bg-[#14161A] border border-[#272A31] rounded-[6px] relative overflow-hidden touch-none select-none ${
+        className={`absolute inset-0 bg-[#0D1017] touch-none select-none ${
           isPanning ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
@@ -439,7 +479,7 @@ export function ProjectViewport({
               <path
                 d={`M ${32 * zoom} 0 L 0 0 0 ${32 * zoom}`}
                 fill="none"
-                stroke="rgba(255,255,255,0.035)"
+                stroke="rgba(168,199,250,0.055)"
                 strokeWidth="1"
               />
             </pattern>
@@ -469,37 +509,42 @@ export function ProjectViewport({
                   }
                 }}
                 style={{ transform: `translate3d(${posX}px, ${posY}px, 0)` }}
-                className={`pointer-events-auto absolute top-0 left-0 w-44 sm:w-48 bg-[#1E2128] hover:bg-[#252932] border rounded-[4px] p-3.5 flex flex-col justify-between gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB] ${
+                className={`m3-motion pointer-events-auto absolute top-0 left-0 w-48 sm:w-52 bg-[#1E222E] hover:bg-[#252A38] rounded-[22px] p-3.5 flex flex-col justify-between gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA] ${
                   isDraggingThis && mapDrag.hasDragged
-                    ? 'border-[#E5E7EB] z-30 cursor-grabbing shadow-xl'
-                    : 'border-[#343844] hover:border-[#4B5162] z-10 cursor-grab'
+                    ? 'ring-2 ring-[#A8C7FA] z-30 cursor-grabbing shadow-2xl'
+                    : map.isStart
+                    ? 'ring-2 ring-[#A8C7FA]/55 z-10 cursor-grab shadow-xl'
+                    : 'ring-1 ring-white/10 z-10 cursor-grab shadow-lg'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[#8B93A1]">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#9CA4BA]">
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       style={{ backgroundColor: map.backgroundColor || '#0A0B0D' }}
-                      className="w-2.5 h-2.5 rounded-[2px] border border-white/25 shrink-0"
+                      className="w-2.5 h-2.5 rounded-full ring-1 ring-white/25 shrink-0"
                       aria-hidden="true"
                     />
                     <Grid3X3 className="w-3 h-3" aria-hidden="true" />
                     <span>Map</span>
                   </span>
-                  {map.isStart && (
-                    <span className="text-[11px] font-medium text-[#E5E7EB]">
-                      Start Map
-                    </span>
-                  )}
+                  <span className="font-mono tabular-nums text-[10px]">
+                    {map.gridCols}×{map.gridRows}
+                  </span>
                 </div>
 
-                <div className="py-1 text-sm font-semibold text-white truncate">
+                <div className="py-1 font-display text-sm font-semibold text-white text-center truncate">
                   {map.name}
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-[#2C303A]">
-                  <span className="text-[11px] font-mono tabular-nums text-[#9CA3AF]">
-                    {map.gridCols}×{map.gridRows}
-                  </span>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/8">
+                  {map.isStart ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#244075] text-[#D6E3FF] text-[10px] font-semibold">
+                      Start Map
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-[#9CA4BA]">Tap to edit</span>
+                  )}
+
                   <button
                     type="button"
                     onPointerDown={(e) => e.stopPropagation()}
@@ -509,7 +554,7 @@ export function ProjectViewport({
                     }}
                     aria-label={`Settings for map ${map.name}`}
                     title="Map Settings"
-                    className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#323642] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
+                    className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#303749] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
                   >
                     <Settings className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -518,69 +563,118 @@ export function ProjectViewport({
             );
           })}
         </div>
-
-        <div className="absolute top-4 right-4 z-20 flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={onOpenProjectSettings}
-            className="flex flex-col items-center justify-center gap-1 w-16 h-14 rounded-[4px] bg-[#1E2128] hover:bg-[#272B34] border border-[#343844] text-[#E5E7EB] hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
-          >
-            <Settings className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[11px] font-medium">Settings</span>
-          </button>
-
-          {startMap && (
-            <button
-              type="button"
-              onClick={() => setRunModalMapId(startMap.id)}
-              className="flex flex-col items-center justify-center gap-1 w-16 h-14 rounded-[4px] bg-[#E5E7EB] hover:bg-white text-[#141517] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-              <span className="text-[11px] font-semibold">Run</span>
-            </button>
-          )}
-        </div>
-
-        <div className="absolute bottom-4 left-4 z-20 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenAssets}
-            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-[4px] bg-[#1E2128] hover:bg-[#272B34] border border-[#343844] text-[#E5E7EB] hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
-          >
-            <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Assets</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsVariablesOpen(true)}
-            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-[4px] bg-[#1E2128] hover:bg-[#272B34] border border-[#343844] text-[#E5E7EB] hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
-          >
-            <Database className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Variables</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsExportOpen(true)}
-            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-[4px] bg-[#1E2128] hover:bg-[#272B34] border border-[#343844] text-[#E5E7EB] hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5E7EB]"
-          >
-            <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Export</span>
-          </button>
-        </div>
-
-        <div className="absolute bottom-4 right-4 z-20">
-          <button
-            type="button"
-            onClick={() => setIsNewMapOpen(true)}
-            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-[4px] bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>New Map</span>
-          </button>
-        </div>
       </main>
+
+      {/* Floating Top-Left: Circular Back + Project Title + Reset View */}
+      <div className="absolute top-3.5 left-3.5 z-20 flex items-center gap-2 pointer-events-none">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back to projects"
+          title="Back to projects"
+          className="m3-motion m3-press pointer-events-auto w-10 h-10 flex items-center justify-center rounded-full bg-[#171A23]/90 backdrop-blur-md hover:bg-[#232836] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+        </button>
+
+        <div className="pointer-events-auto h-10 px-4 rounded-full bg-[#171A23]/88 backdrop-blur-md ring-1 ring-white/10 flex items-center gap-2.5 shadow-lg max-w-[56vw]">
+          <span className="font-display text-xs sm:text-sm font-semibold text-white truncate">
+            {project.name}
+          </span>
+          <span className="text-[11px] font-mono tabular-nums text-[#9CA4BA] shrink-0">
+            {project.maps.length} {project.maps.length === 1 ? 'map' : 'maps'}
+          </span>
+        </div>
+
+        {(pan.x !== 0 || pan.y !== 0 || Math.abs(zoom - 1) > 0.01) && (
+          <button
+            type="button"
+            onClick={() => {
+              setPan({ x: 0, y: 0 });
+              setZoom(1);
+            }}
+            className="m3-motion m3-press pointer-events-auto inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-[#244075]/95 hover:bg-[#2D4F91] text-[11px] font-semibold text-[#D6E3FF] shadow-lg cursor-pointer"
+          >
+            <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="tabular-nums">{Math.round(zoom * 100)}%</span>
+          </button>
+        )}
+      </div>
+
+      {/* Floating Right-Edge Vertical Tool Rail (Settings + Run) */}
+      <div className="absolute top-4 right-3.5 z-20 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={onOpenProjectSettings}
+          className="m3-motion m3-press flex flex-col items-center justify-center gap-1 w-15 h-14 rounded-2xl bg-[#171A23]/92 backdrop-blur-md hover:bg-[#232836] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+        >
+          <Settings className="w-4 h-4" aria-hidden="true" />
+          <span className="text-[10px] font-medium">Settings</span>
+        </button>
+
+        {startMap && (
+          <button
+            type="button"
+            onClick={() => setRunModalMapId(startMap.id)}
+            className="m3-motion m3-press flex flex-col items-center justify-center gap-1 w-15 h-14 rounded-2xl bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] shadow-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+          >
+            <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+            <span className="text-[10px] font-semibold">Run</span>
+          </button>
+        )}
+      </div>
+
+      {/* Floating Bottom-Left Action Stack / Pills */}
+      <div className="absolute bottom-4 left-3.5 z-20 flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-2">
+        <button
+          type="button"
+          disabled
+          title="Publishing is temporarily locked"
+          className="inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-[#171A23]/85 ring-1 ring-white/6 text-[#6F7790] text-xs font-medium whitespace-nowrap shrink-0 opacity-65 cursor-not-allowed"
+        >
+          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Publish</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => downloadProjectExportFile(project, universalAssets)}
+          className="m3-motion m3-press inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-[#1E222E]/92 backdrop-blur-md hover:bg-[#262B3A] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white text-xs font-medium shadow-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+        >
+          <Download className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+          <span>Backup</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenAssets}
+          className="m3-motion m3-press inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-[#1E222E]/92 backdrop-blur-md hover:bg-[#262B3A] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white text-xs font-medium shadow-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+        >
+          <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+          <span>Assets</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsVariablesOpen(true)}
+          className="m3-motion m3-press inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-[#1E222E]/92 backdrop-blur-md hover:bg-[#262B3A] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white text-xs font-medium shadow-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+        >
+          <Database className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+          <span>Variables</span>
+        </button>
+      </div>
+
+      {/* Floating Bottom-Right Primary CTA: New Map */}
+      <div className="absolute bottom-4 right-3.5 z-20">
+        <button
+          type="button"
+          onClick={() => setIsNewMapOpen(true)}
+          className="m3-motion m3-press inline-flex items-center gap-2 h-11 px-5 rounded-2xl bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold shadow-xl whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+        >
+          <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>New Map</span>
+        </button>
+      </div>
 
       <NewMapModal
         isOpen={isNewMapOpen}
@@ -593,6 +687,11 @@ export function ProjectViewport({
         map={editingMap}
         canDelete={project.maps.length > 1}
         universalAssets={universalAssets}
+        customComponents={project.customComponents ?? []}
+        onSaveCustomComponent={onSaveCustomComponent}
+        variables={project.variables ?? []}
+        variableTables={project.variableTables ?? []}
+        teams={project.teams ?? []}
         onClose={() => setEditingMap(null)}
         onSave={(mapId, updates) => {
           onUpdateMap(mapId, updates);
@@ -612,19 +711,13 @@ export function ProjectViewport({
         onClose={() => setRunModalMapId(null)}
       />
 
-      <BuildaExportModal
-        project={isExportOpen ? project : null}
-        universalAssets={universalAssets}
-        onClose={() => setIsExportOpen(false)}
-      />
-
       <VariablesModal
         isOpen={isVariablesOpen}
         project={project}
         universalAssets={universalAssets}
         onClose={() => setIsVariablesOpen(false)}
-        onSave={(variables, variableTables) => {
-          onUpdateVariables(variables, variableTables);
+        onSave={(variables, variableTables, variableGroups) => {
+          onUpdateVariables(variables, variableTables, variableGroups);
           setIsVariablesOpen(false);
         }}
       />

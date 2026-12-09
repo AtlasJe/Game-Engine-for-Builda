@@ -9,7 +9,7 @@ export function ObjectTypeGlyph({
   className?: string;
 }) {
   if (type === 'character') return <User className={className} aria-hidden="true" />;
-  if (type === 'decoration') return <Flower2 className={className} aria-hidden="true" />;
   if (type === 'prop') return <Package className={className} aria-hidden="true" />;
+  if (type === 'decoration') return <Flower2 className={className} aria-hidden="true" />;
   return <Box className={className} aria-hidden="true" />;
 }

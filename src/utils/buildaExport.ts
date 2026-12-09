@@ -9,16 +9,17 @@ import type {
 import type {
   GameProject,
   GameUiLayout,
+  GameVariableGroup,
   VariableTableColumn,
   VariableTableRow,
   VariableValue,
   VariableValueType,
 } from '../types/project';
-import { collectAnimationFrameAssetIds } from './animations';
+import { collectAnimationFrameAssetIds, getAnimationClipsList } from './animations';
 import { normalizeCharacterConfig, resolvePlacementProps } from './objects';
 import {
   normalizeVariableTables,
-  normalizeVariables,
+  reconcileVariableSets,
   toBuildaCloudKey,
 } from './variables';
 
@@ -163,6 +164,7 @@ interface SerializedAnimationClip {
 
 interface SerializedPlacement {
   id: string;
+  layerId: string;
   name: string;
   x: number;
   y: number;
@@ -170,10 +172,12 @@ interface SerializedPlacement {
   height: number;
   layerOpacity: number;
   objectType: ObjectAssetType;
+  team?: string;
   spriteUrl?: string;
   characterConfig?: ReturnType<typeof normalizeCharacterConfig>;
   collisionBox: CollisionBoxConfig;
   hitboxes: HitboxConfig[];
+  interaction?: { radius: number; key: string; prompt: string };
   scripts?: ObjectScript[];
   animations?: Record<string, SerializedAnimationClip>;
 }
@@ -184,6 +188,8 @@ export interface SerializedVariable {
   type: VariableValueType;
   value: VariableValue;
   savePermanently: boolean;
+  groupId?: string;
+  groupName?: string;
   cloudKey: string;
 }
 
@@ -191,9 +197,17 @@ export interface SerializedVariableTable {
   id: string;
   name: string;
   savePermanently: boolean;
+  groupId?: string;
   cloudKey: string;
   columns: VariableTableColumn[];
   rows: VariableTableRow[];
+}
+
+interface SerializedLayer {
+  id: string;
+  opacity: number;
+  parallaxX: number;
+  parallaxY: number;
 }
 
 interface SerializedMap {
@@ -208,6 +222,7 @@ interface SerializedMap {
   cameraFocusX?: number;
   cameraFocusY?: number;
   mainActorPlacementId?: string | null;
+  layers: SerializedLayer[];
   items: SerializedPlacement[];
 }
 
@@ -222,6 +237,7 @@ export interface SerializedRuntimePayload {
   activeUiLayoutId: string;
   uiLayouts: GameUiLayout[];
   uiSprites: Record<string, string>;
+  variableGroups: GameVariableGroup[];
   variables: SerializedVariable[];
   variableTables: SerializedVariableTable[];
   maps: SerializedMap[];
@@ -230,8 +246,10 @@ export interface SerializedRuntimePayload {
 export function serializeProjectForRuntime(
   project: GameProject,
   universalAssets: UniversalAsset[],
-  orientation: BuildaOrientation = 'responsive'
+  orientation?: BuildaOrientation
 ): SerializedRuntimePayload {
+  const resolvedOrientation: BuildaOrientation =
+    orientation ?? project.orientation ?? 'responsive';
   const objectsById = new Map<string, UniversalAsset>();
   const imagesById = new Map<string, UniversalAsset>();
   for (const asset of universalAssets) {
@@ -251,7 +269,13 @@ export function serializeProjectForRuntime(
     }
   }
 
-  const normalizedVars = normalizeVariables(project.variables);
+  const { groups: variableGroups, variables: normalizedVars } = reconcileVariableSets(
+    project.variableGroups,
+    project.variables
+  );
+  const groupNameById = new Map<string, string>(
+    variableGroups.map((g) => [g.id, g.name])
+  );
   const normalizedTables = normalizeVariableTables(project.variableTables);
 
   for (const v of normalizedVars) {
@@ -280,6 +304,8 @@ export function serializeProjectForRuntime(
     type: v.type,
     value: v.value,
     savePermanently: v.savePermanently,
+    groupId: v.groupId,
+    groupName: v.groupId ? groupNameById.get(v.groupId) : undefined,
     cloudKey: toBuildaCloudKey('var', v.id),
   }));
 
@@ -287,6 +313,7 @@ export function serializeProjectForRuntime(
     id: t.id,
     name: t.name,
     savePermanently: t.savePermanently,
+    groupId: t.groupId,
     cloudKey: toBuildaCloudKey('tbl', t.id),
     columns: t.columns,
     rows: t.rows,
@@ -297,8 +324,23 @@ export function serializeProjectForRuntime(
     const height = (map.gridRows || 15) * (map.gridSize || 32);
     const items: SerializedPlacement[] = [];
 
+    const serializedLayers: SerializedLayer[] = [];
     for (const layer of map.layers) {
       if (!layer.visible) continue;
+      const px =
+        typeof layer.parallaxX === 'number' && Number.isFinite(layer.parallaxX)
+          ? Math.max(0, Math.min(3, layer.parallaxX))
+          : 1;
+      const py =
+        typeof layer.parallaxY === 'number' && Number.isFinite(layer.parallaxY)
+          ? Math.max(0, Math.min(3, layer.parallaxY))
+          : 1;
+      serializedLayers.push({
+        id: layer.id,
+        opacity: layer.opacity,
+        parallaxX: px,
+        parallaxY: py,
+      });
       for (const pl of map.placements) {
         if (pl.layerId !== layer.id) continue;
         const resolved = resolvePlacementProps(pl, objectsById, universalAssets);
@@ -327,31 +369,42 @@ export function serializeProjectForRuntime(
           }
         };
 
-        if (resolved.objectType === 'decoration') {
-          serializeClip('decoration', resolved.animations.decoration);
-        } else if (resolved.objectType === 'character') {
-          serializeClip('idle', resolved.animations.idle);
-          serializeClip('move', resolved.animations.move);
-          serializeClip('jump', resolved.animations.jump);
-          serializeClip('fall', resolved.animations.fall);
+        for (const clip of getAnimationClipsList(resolved.animations)) {
+          serializeClip(clip.name, clip);
         }
+
+        const interactComp = resolved.components.find(
+          (c) => c.enabled && c.type === 'interaction'
+        );
 
         items.push({
           id: pl.id,
+          layerId: layer.id,
           name: resolved.name,
           x: pl.x,
           y: pl.y,
-          width: pl.width,
-          height: pl.height,
+          width: resolved.width ?? 32,
+          height: resolved.height ?? 32,
           layerOpacity: layer.opacity,
           objectType: resolved.objectType,
+          team:
+            resolved.objectType === 'decoration'
+              ? undefined
+              : resolved.team || undefined,
           spriteUrl: resolved.sprite?.dataUrl,
           characterConfig:
-            resolved.objectType === 'character'
-              ? normalizeCharacterConfig(resolved.characterConfig)
+            resolved.objectType === 'character' || resolved.objectType === 'prop'
+              ? normalizeCharacterConfig(resolved.characterConfig, resolved.objectType)
               : undefined,
           collisionBox: resolved.collisionBox,
-          hitboxes: resolved.hitboxes,
+          hitboxes: resolved.objectType === 'decoration' ? [] : resolved.hitboxes,
+          interaction: interactComp
+            ? {
+                radius: Math.max(24, Number(interactComp.settings.radius ?? 72) || 72),
+                key: String(interactComp.settings.key ?? 'KeyE'),
+                prompt: String(interactComp.settings.prompt ?? 'Interact'),
+              }
+            : undefined,
           scripts: resolved.scripts.length > 0 ? resolved.scripts : undefined,
           animations: Object.keys(serializedAnims).length > 0 ? serializedAnims : undefined,
         });
@@ -382,6 +435,7 @@ export function serializeProjectForRuntime(
           ? Math.round(map.cameraFocusY)
           : Math.round(height / 2),
       mainActorPlacementId: map.mainActorPlacementId ?? null,
+      layers: serializedLayers,
       items,
     };
   });
@@ -390,13 +444,14 @@ export function serializeProjectForRuntime(
     title: project.name,
     description: project.description || '',
     version: '1.0.0',
-    orientation,
+    orientation: resolvedOrientation,
     textureFilter: project.textureFilter,
     pcControls: project.pcControls,
     mobileControls: project.mobileControls,
     activeUiLayoutId: project.activeUiLayoutId,
     uiLayouts: project.uiLayouts,
     uiSprites,
+    variableGroups,
     variables,
     variableTables,
     maps,
@@ -418,9 +473,15 @@ function safeInlineJson(data: unknown): string {
 export function generateStandaloneHtml(
   project: GameProject,
   universalAssets: UniversalAsset[],
-  orientation: BuildaOrientation = 'responsive'
+  orientation?: BuildaOrientation
 ): string {
-  const payload = serializeProjectForRuntime(project, universalAssets, orientation);
+  const resolvedOrientation: BuildaOrientation =
+    orientation ?? project.orientation ?? 'responsive';
+  const payload = serializeProjectForRuntime(
+    project,
+    universalAssets,
+    resolvedOrientation
+  );
   const safeTitle = escapeHtmlText(project.name);
 
   return `<!doctype html>
@@ -472,7 +533,7 @@ export function generateStandaloneHtml(
     .entity img {
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: fill;
       display: block;
     }
     .pixelated {
@@ -592,7 +653,9 @@ export function generateStandaloneHtml(
 
       var solids = [];
       var actors = [];
-      var animatedStatics = [];
+      var interactiveTargets = [];
+      var interactButtons = [];
+      var layerNodes = [];
       var animElapsed = 0;
       var staticTargets = {};
       var entityColliders = [];
@@ -608,17 +671,27 @@ export function generateStandaloneHtml(
       var clampedCenterY = activeMap.height / 2;
 
       var ForjaVars = {};
+      var ForjaVarSets = {};
       var ForjaTables = {};
+      (GAME.variableGroups || []).forEach(function (g) {
+        ForjaVarSets[g.name] = ForjaVarSets[g.name] || {};
+      });
       (GAME.variables || []).forEach(function (v) {
         ForjaVars[v.name] = v.value;
+        if (v.groupName) {
+          ForjaVarSets[v.groupName] = ForjaVarSets[v.groupName] || {};
+          ForjaVarSets[v.groupName][v.name] = v.value;
+        }
       });
       (GAME.variableTables || []).forEach(function (t) {
         ForjaTables[t.name] = {
+          groupId: t.groupId || null,
           columns: t.columns || [],
           rows: t.rows || []
         };
       });
       window.ForjaVars = ForjaVars;
+      window.ForjaVarSets = ForjaVarSets;
       window.ForjaTables = ForjaTables;
       window.ForjaUiState = uiState;
       window.ForjaColliders = { entities: entityColliders, solids: solids };
@@ -706,6 +779,9 @@ export function generateStandaloneHtml(
           var parsed = decodeCloudValue(loaded[v.cloudKey]);
           if (parsed !== undefined) {
             ForjaVars[v.name] = parsed;
+            if (v.groupName && ForjaVarSets[v.groupName]) {
+              ForjaVarSets[v.groupName][v.name] = parsed;
+            }
           } else {
             missing.push({ key: v.cloudKey, value: encodeCloudValue(ForjaVars[v.name]) });
           }
@@ -843,11 +919,8 @@ export function generateStandaloneHtml(
       }
 
       function pickCharacterClip(anims, state) {
-        if (!anims) return null;
+        if (!anims || !state) return null;
         if (anims[state] && anims[state].frames && anims[state].frames.length > 0) return anims[state];
-        if (state === 'jump' && anims.fall && anims.fall.frames && anims.fall.frames.length > 0) return anims.fall;
-        if (state === 'fall' && anims.jump && anims.jump.frames && anims.jump.frames.length > 0) return anims.jump;
-        if (anims.idle && anims.idle.frames && anims.idle.frames.length > 0) return anims.idle;
         return null;
       }
 
@@ -858,7 +931,8 @@ export function generateStandaloneHtml(
         worldEl.style.backgroundColor = map.backgroundColor || '#0A0B0D';
         solids = [];
         actors = [];
-        animatedStatics = [];
+        interactiveTargets = [];
+        layerNodes = [];
         animElapsed = 0;
         entityColliders = [];
         window.ForjaColliders = { entities: entityColliders, solids: solids };
@@ -866,21 +940,36 @@ export function generateStandaloneHtml(
         dragCamCenter = null;
         dragState = null;
 
+        var layerElMap = {};
+        var mapLayers = Array.isArray(map.layers) && map.layers.length > 0
+          ? map.layers
+          : [{ id: 'default', opacity: 1, parallaxX: 1, parallaxY: 1 }];
+        mapLayers.forEach(function (ly) {
+          var lDiv = document.createElement('div');
+          lDiv.style.position = 'absolute';
+          lDiv.style.inset = '0';
+          lDiv.style.opacity = String(typeof ly.opacity === 'number' ? ly.opacity : 1);
+          worldEl.appendChild(lDiv);
+          layerElMap[ly.id] = lDiv;
+          layerNodes.push({
+            el: lDiv,
+            parallaxX: typeof ly.parallaxX === 'number' ? ly.parallaxX : 1,
+            parallaxY: typeof ly.parallaxY === 'number' ? ly.parallaxY : 1
+          });
+        });
+
         map.items.forEach(function (item) {
+          var parentLayerEl = (item.layerId && layerElMap[item.layerId]) || worldEl;
           var div = document.createElement('div');
           div.className = 'entity';
           div.style.width = item.width + 'px';
           div.style.height = item.height + 'px';
-          div.style.opacity = String(item.layerOpacity);
+          if (parentLayerEl === worldEl) {
+            div.style.opacity = String(item.layerOpacity);
+          }
           div.style.transform = 'translate3d(' + item.x + 'px,' + item.y + 'px,0)';
 
-          var initialAnimUrl = null;
-          if (item.objectType === 'character' && item.animations) {
-            initialAnimUrl = resolveClipFrameUrl(pickCharacterClip(item.animations, 'idle'), 0);
-          } else if (item.objectType === 'decoration' && item.animations && item.animations.decoration) {
-            initialAnimUrl = resolveClipFrameUrl(item.animations.decoration, 0);
-          }
-          var initialSrc = initialAnimUrl || item.spriteUrl || null;
+          var initialSrc = item.spriteUrl || null;
           var imgEl = null;
 
           if (initialSrc) {
@@ -896,17 +985,19 @@ export function generateStandaloneHtml(
             div.appendChild(box);
           }
 
-          worldEl.appendChild(div);
+          parentLayerEl.appendChild(div);
 
-          var cb = item.collisionBox || {
-            enabled: item.objectType === 'block' || item.objectType === 'character',
-            shape: 'box',
-            x: 0,
-            y: 0,
-            width: 100,
-            height: 100
-          };
-          var hbs = Array.isArray(item.hitboxes) ? item.hitboxes : [];
+          var cb = item.objectType === 'decoration'
+            ? { enabled: false, shape: 'box', x: 0, y: 0, width: 100, height: 100 }
+            : item.collisionBox || {
+                enabled: item.objectType !== 'decoration',
+                shape: 'box',
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 100
+              };
+          var hbs = item.objectType === 'decoration' ? [] : (Array.isArray(item.hitboxes) ? item.hitboxes : []);
           entityColliders.push({
             id: item.id,
             name: item.name,
@@ -915,7 +1006,27 @@ export function generateStandaloneHtml(
             hitboxes: hbs
           });
 
-          if (item.objectType === 'character') {
+          if (item.interaction) {
+            interactiveTargets.push({
+              id: item.id,
+              name: item.name,
+              x: item.x,
+              y: item.y,
+              width: item.width,
+              height: item.height,
+              radius: item.interaction.radius || 72,
+              key: item.interaction.key || 'KeyE',
+              prompt: item.interaction.prompt || 'Interact'
+            });
+          }
+
+          var isMovingActor =
+            item.objectType === 'character' ||
+            (item.objectType === 'prop' &&
+              item.characterConfig &&
+              item.characterConfig.controlMode !== 'none');
+
+          if (isMovingActor) {
             actors.push({
               id: item.id,
               el: div,
@@ -923,7 +1034,7 @@ export function generateStandaloneHtml(
               baseSpriteUrl: item.spriteUrl || null,
               lastSpriteUrl: initialSrc,
               animations: item.animations || null,
-              animState: 'idle',
+              animState: null,
               stateTimer: 0,
               x: item.x,
               y: item.y,
@@ -941,7 +1052,7 @@ export function generateStandaloneHtml(
               config: item.characterConfig || {
                 perspective: 'platformer',
                 controlMode: 'player',
-                movementPattern: 'idle',
+                movementPattern: 'patrol-horizontal',
                 moveSpeed: 160,
                 jumpForce: 320,
                 gravity: 900,
@@ -950,15 +1061,7 @@ export function generateStandaloneHtml(
             });
           } else {
             staticTargets[item.id] = { x: item.x, y: item.y, width: item.width, height: item.height };
-            if (item.objectType === 'decoration' && item.animations && item.animations.decoration && imgEl) {
-              animatedStatics.push({
-                imgEl: imgEl,
-                clip: item.animations.decoration,
-                baseSpriteUrl: item.spriteUrl || null,
-                lastUrl: initialSrc
-              });
-            }
-            if (cb.enabled) {
+            if (cb.enabled && item.objectType !== 'decoration') {
               solids.push(makeCollider(item.id, item.x, item.y, item.width, item.height, cb));
             }
           }
@@ -1019,6 +1122,15 @@ export function generateStandaloneHtml(
         clampedCenterX = (viewW / 2 - mapOffsetX) / currentScale;
         clampedCenterY = (viewH / 2 - mapOffsetY) / currentScale;
         worldEl.style.transform = 'translate3d(' + Math.round(mapOffsetX) + 'px,' + Math.round(mapOffsetY) + 'px,0) scale(' + currentScale + ')';
+        layerNodes.forEach(function (ln) {
+          if (ln.parallaxX === 1 && ln.parallaxY === 1) {
+            ln.el.style.transform = '';
+          } else {
+            var sx = (clampedCenterX - activeMap.width / 2) * (1 - ln.parallaxX);
+            var sy = (clampedCenterY - activeMap.height / 2) * (1 - ln.parallaxY);
+            ln.el.style.transform = 'translate3d(' + sx + 'px,' + sy + 'px,0)';
+          }
+        });
       }
 
       wrapEl.addEventListener('pointerdown', function (ev) {
@@ -1073,11 +1185,26 @@ export function generateStandaloneHtml(
         renderHud();
       }
 
+      function findNearbyInteractive() {
+        var pl = actors.find(function (a) { return a.config.controlMode === 'player'; }) || actors[0];
+        if (!pl || interactiveTargets.length === 0) return null;
+        var px = pl.x + pl.width / 2;
+        var py = pl.y + pl.height / 2;
+        for (var i = 0; i < interactiveTargets.length; i++) {
+          var t = interactiveTargets[i];
+          if (t.id === pl.id) continue;
+          var dist = Math.hypot(t.x + t.width / 2 - px, t.y + t.height / 2 - py);
+          if (dist <= t.radius) return t;
+        }
+        return null;
+      }
+
       function renderHud() {
         hudEl.innerHTML = '';
+        interactButtons = [];
         var isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
         var vis = GAME.mobileControls && GAME.mobileControls.uiVisibility;
-        if (vis === 'hidden' || (vis === 'touch-only' && !isTouch)) return;
+        var hideStandardControls = (vis === 'hidden' || (vis === 'touch-only' && !isTouch));
 
         var layout = (GAME.uiLayouts || []).find(function (l) { return l.id === activeLayoutId; }) || (GAME.uiLayouts && GAME.uiLayouts[0]);
         if (!layout || !layout.elements) return;
@@ -1093,14 +1220,29 @@ export function generateStandaloneHtml(
         var uiScale = Math.max(0.65, Math.min(1, Math.min(stageW / 520, stageH / 360)));
 
         layout.elements.forEach(function (el) {
+          if (hideStandardControls && el.type !== 'interact-button') return;
           var isInteractiveNode =
-            el.type === 'move-button' || el.type === 'jump-button' || el.type === 'button';
+            el.type === 'move-button' ||
+            el.type === 'jump-button' ||
+            el.type === 'interact-button' ||
+            el.type === 'button';
           var node = document.createElement(isInteractiveNode ? 'button' : 'div');
+          var wPx = Math.round(el.width * uiScale);
+          var hPx = Math.round(el.height * uiScale);
+          var minDim = Math.min(wPx, hPx);
+          var isWideJump = wPx > hPx * 1.45;
+          var autoTextSize = Math.max(8, Math.min(64, Math.round(hPx * 0.54)));
+          var resolvedTextSize = typeof el.fontSize === 'number' ? Math.max(8, Math.round(el.fontSize * uiScale)) : autoTextSize;
+          var autoBtnFont = Math.max(9, Math.min(28, Math.round(minDim * 0.34)));
+          var autoBtnRadius = Math.min(14, Math.max(4, Math.round(minDim * 0.18)));
+          var moveIconSize = Math.max(12, Math.round(minDim * 0.46));
+          var jumpFontSize = Math.max(8, Math.min(22, Math.round(minDim * 0.22)));
+
           node.className = 'ui-el';
           node.style.left = el.x + '%';
           node.style.top = el.y + '%';
-          node.style.width = Math.round(el.width * uiScale) + 'px';
-          node.style.height = Math.round(el.height * uiScale) + 'px';
+          node.style.width = wPx + 'px';
+          node.style.height = hPx + 'px';
 
           if (el.type === 'button') {
             uiState[el.id] = uiState[el.id] || { pressed: false, touched: false, tapCount: 0 };
@@ -1110,20 +1252,23 @@ export function generateStandaloneHtml(
             if (btnSrc) {
               node.style.background = 'transparent';
               node.style.border = 'none';
+              node.style.borderRadius = '4px';
               var bImg = document.createElement('img');
               bImg.src = btnSrc;
               bImg.style.width = '100%';
               bImg.style.height = '100%';
-              bImg.style.objectFit = 'contain';
+              bImg.style.objectFit = 'fill';
               bImg.style.pointerEvents = 'none';
               if (GAME.textureFilter === 'nearest') bImg.className = 'pixelated';
               node.appendChild(bImg);
             } else {
               node.style.background = el.backgroundColor || '#2563EB';
               node.style.border = '2px solid rgba(255,255,255,0.6)';
+              node.style.borderRadius = autoBtnRadius + 'px';
               node.style.color = '#FFFFFF';
               node.style.fontWeight = '600';
-              node.style.fontSize = '12px';
+              node.style.fontSize = autoBtnFont + 'px';
+              node.style.padding = '0 6px';
               node.textContent = el.label || el.name || '';
             }
             node.addEventListener('pointerdown', function (ev) {
@@ -1146,6 +1291,29 @@ export function generateStandaloneHtml(
             return;
           }
 
+          if (el.type === 'text') {
+            node.style.opacity = String(el.opacity);
+            node.style.background = el.backgroundColor || 'transparent';
+            node.style.borderRadius = '4px';
+            node.style.display = 'flex';
+            node.style.alignItems = 'center';
+            node.style.padding = '0 6px';
+            node.style.overflow = 'hidden';
+            node.style.justifyContent = el.textAlign === 'left' ? 'flex-start' : el.textAlign === 'right' ? 'flex-end' : 'center';
+            var txtSpan = document.createElement('span');
+            txtSpan.style.width = '100%';
+            txtSpan.style.fontWeight = '600';
+            txtSpan.style.lineHeight = '1.2';
+            txtSpan.style.wordBreak = 'break-word';
+            txtSpan.style.fontSize = resolvedTextSize + 'px';
+            txtSpan.style.color = el.textColor || '#FFFFFF';
+            txtSpan.style.textAlign = el.textAlign || 'center';
+            txtSpan.textContent = el.label || '';
+            node.appendChild(txtSpan);
+            hudEl.appendChild(node);
+            return;
+          }
+
           if (el.type === 'decoration') {
             var isTouchDeco = Boolean(el.detectTouch);
             if (isTouchDeco) {
@@ -1159,7 +1327,7 @@ export function generateStandaloneHtml(
               img.src = src;
               img.style.width = '100%';
               img.style.height = '100%';
-              img.style.objectFit = 'contain';
+              img.style.objectFit = 'fill';
               img.style.pointerEvents = 'none';
               if (GAME.textureFilter === 'nearest') img.className = 'pixelated';
               node.appendChild(img);
@@ -1170,7 +1338,7 @@ export function generateStandaloneHtml(
               node.style.display = 'flex';
               node.style.alignItems = 'center';
               node.style.justifyContent = 'center';
-              node.style.fontSize = '12px';
+              node.style.fontSize = Math.max(9, Math.min(24, Math.round(minDim * 0.3))) + 'px';
               node.textContent = el.label || el.name || '';
             }
             if (isTouchDeco) {
@@ -1243,6 +1411,8 @@ export function generateStandaloneHtml(
             var isVert = dir === 'up' || dir === 'down';
             var active = hasPlayer && (!isVert || hasTopDown);
             node.className += ' ui-move-btn';
+            node.style.borderRadius = autoBtnRadius + 'px';
+            node.style.fontSize = moveIconSize + 'px';
             node.style.opacity = String(active ? el.opacity : el.opacity * 0.35);
             node.textContent = dir === 'left' ? '←' : dir === 'right' ? '→' : dir === 'up' ? '↑' : '↓';
             node.addEventListener('pointerdown', function (ev) {
@@ -1263,9 +1433,57 @@ export function generateStandaloneHtml(
             return;
           }
 
+          if (el.type === 'interact-button') {
+            node.className += ' ui-jump-btn';
+            node.style.borderColor = 'rgba(52, 211, 153, 0.85)';
+            node.style.opacity = String(el.opacity);
+            node.style.flexDirection = isWideJump ? 'row' : 'column';
+            node.style.gap = isWideJump ? '4px' : '2px';
+            node.style.padding = '0 6px';
+            node.style.fontSize = jumpFontSize + 'px';
+            node.style.display = 'none';
+            var iIcon = document.createElement('span');
+            iIcon.textContent = '✋';
+            iIcon.style.fontSize = Math.max(10, Math.round(minDim * 0.34)) + 'px';
+            iIcon.style.lineHeight = '1';
+            var iLabel = document.createElement('span');
+            iLabel.textContent = el.label || 'INTERACT';
+            iLabel.style.lineHeight = '1';
+            node.appendChild(iIcon);
+            node.appendChild(iLabel);
+            node.addEventListener('pointerdown', function (ev) {
+              ev.stopPropagation();
+              var near = findNearbyInteractive();
+              if (!near) return;
+              node.classList.add('ui-btn-active');
+              window.dispatchEvent(new CustomEvent('forja:interact', { detail: near }));
+            });
+            function releaseInteract(ev) {
+              ev.stopPropagation();
+              node.classList.remove('ui-btn-active');
+            }
+            node.addEventListener('pointerup', releaseInteract);
+            node.addEventListener('pointercancel', releaseInteract);
+            interactButtons.push({ node: node, defaultLabel: el.label || '' });
+            hudEl.appendChild(node);
+            return;
+          }
+
           node.className += ' ui-jump-btn';
           node.style.opacity = String(hasPlatformer ? el.opacity : el.opacity * 0.35);
-          node.textContent = el.label || 'JUMP';
+          node.style.flexDirection = isWideJump ? 'row' : 'column';
+          node.style.gap = isWideJump ? '4px' : '2px';
+          node.style.padding = '0 6px';
+          node.style.fontSize = jumpFontSize + 'px';
+          var jArrow = document.createElement('span');
+          jArrow.textContent = '↑';
+          jArrow.style.fontSize = Math.max(10, Math.round(minDim * 0.34)) + 'px';
+          jArrow.style.lineHeight = '1';
+          var jLabel = document.createElement('span');
+          jLabel.textContent = el.label || 'JUMP';
+          jLabel.style.lineHeight = '1';
+          node.appendChild(jArrow);
+          node.appendChild(jLabel);
           node.addEventListener('pointerdown', function (ev) {
             ev.stopPropagation();
             if (!hasPlatformer) return;
@@ -1414,27 +1632,8 @@ export function generateStandaloneHtml(
             }
           }
 
-          if (actor.imgEl && actor.animations) {
-            var movedHoriz = Math.abs(actor.x - startX) > 0.05 || (actor.config.controlMode === 'player' && Math.abs(actor.vx) > 5);
-            var movedVert = Math.abs(actor.y - startY) > 0.05;
-            var nextState = 'idle';
-            if (actor.config.perspective === 'platformer') {
-              if (!actor.grounded) {
-                nextState = actor.vy < -5 ? 'jump' : 'fall';
-              } else if (movedHoriz) {
-                nextState = 'move';
-              } else {
-                nextState = 'idle';
-              }
-            } else if (movedHoriz || movedVert) {
-              nextState = 'move';
-            }
-            if (nextState !== actor.animState) {
-              actor.animState = nextState;
-              actor.stateTimer = 0;
-            } else {
-              actor.stateTimer += dt;
-            }
+          if (actor.imgEl && actor.animations && actor.animState) {
+            actor.stateTimer += dt;
             var chosenClip = pickCharacterClip(actor.animations, actor.animState);
             var frameSrc = resolveClipFrameUrl(chosenClip, actor.stateTimer) || actor.baseSpriteUrl;
             if (frameSrc && frameSrc !== actor.lastSpriteUrl) {
@@ -1446,12 +1645,9 @@ export function generateStandaloneHtml(
           actor.el.style.transform = 'translate3d(' + actor.x + 'px,' + actor.y + 'px,0)';
         });
 
-        animatedStatics.forEach(function (st) {
-          var decoUrl = resolveClipFrameUrl(st.clip, animElapsed) || st.baseSpriteUrl;
-          if (decoUrl && decoUrl !== st.lastUrl) {
-            st.imgEl.src = decoUrl;
-            st.lastUrl = decoUrl;
-          }
+        var nearbyInteract = findNearbyInteractive();
+        interactButtons.forEach(function (btnInfo) {
+          btnInfo.node.style.display = nearbyInteract ? 'flex' : 'none';
         });
 
         updateCamera();
@@ -1489,8 +1685,10 @@ Platform: ${BUILDA_SITE_URL}
 
 export function generateBuildaManifest(
   project: GameProject,
-  orientation: BuildaOrientation = 'responsive'
+  orientation?: BuildaOrientation
 ) {
+  const resolvedOrientation: BuildaOrientation =
+    orientation ?? project.orientation ?? 'responsive';
   const slug = slugifyFilename(project.name);
   return {
     $schema: 'https://ai.builda.game/agent/manifest.schema.json',
@@ -1500,7 +1698,7 @@ export function generateBuildaManifest(
     description: project.description?.trim() || `2D game built with Forja.`,
     engine: 'h5',
     category: 'sandBox',
-    orientation: orientation === 'portrait' ? 'portrait' : 'landscape',
+    orientation: resolvedOrientation === 'portrait' ? 'portrait' : 'landscape',
     minChromeMajor: 81,
     minIOSMajor: 15,
     languages: ['en', 'es'],
@@ -1510,12 +1708,18 @@ export function generateBuildaManifest(
 export function downloadBuildaZipBundle(
   project: GameProject,
   universalAssets: UniversalAsset[],
-  orientation: BuildaOrientation = 'responsive'
+  orientation?: BuildaOrientation
 ): void {
+  const resolvedOrientation: BuildaOrientation =
+    orientation ?? project.orientation ?? 'responsive';
   const slug = slugifyFilename(project.name);
-  const html = generateStandaloneHtml(project, universalAssets, orientation);
-  const payload = serializeProjectForRuntime(project, universalAssets, orientation);
-  const manifest = generateBuildaManifest(project, orientation);
+  const html = generateStandaloneHtml(project, universalAssets, resolvedOrientation);
+  const payload = serializeProjectForRuntime(
+    project,
+    universalAssets,
+    resolvedOrientation
+  );
+  const manifest = generateBuildaManifest(project, resolvedOrientation);
   const setupMd = generateBuildaSetupMarkdown(project);
 
   const zipBlob = createZipBlob([
@@ -1531,10 +1735,12 @@ export function downloadBuildaZipBundle(
 export function downloadStandaloneHtml(
   project: GameProject,
   universalAssets: UniversalAsset[],
-  orientation: BuildaOrientation = 'responsive'
+  orientation?: BuildaOrientation
 ): void {
+  const resolvedOrientation: BuildaOrientation =
+    orientation ?? project.orientation ?? 'responsive';
   const slug = slugifyFilename(project.name);
-  const html = generateStandaloneHtml(project, universalAssets, orientation);
+  const html = generateStandaloneHtml(project, universalAssets, resolvedOrientation);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   triggerBlobDownload(blob, `${slug}.html`);
 }
@@ -1542,10 +1748,16 @@ export function downloadStandaloneHtml(
 export function downloadProjectJson(
   project: GameProject,
   universalAssets: UniversalAsset[],
-  orientation: BuildaOrientation = 'responsive'
+  orientation?: BuildaOrientation
 ): void {
+  const resolvedOrientation: BuildaOrientation =
+    orientation ?? project.orientation ?? 'responsive';
   const slug = slugifyFilename(project.name);
-  const payload = serializeProjectForRuntime(project, universalAssets, orientation);
+  const payload = serializeProjectForRuntime(
+    project,
+    universalAssets,
+    resolvedOrientation
+  );
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json;charset=utf-8',
   });

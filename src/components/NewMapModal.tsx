@@ -56,7 +56,7 @@ export function NewMapModal({ isOpen, defaultName, onClose, onCreate }: NewMapMo
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-map-title"
@@ -64,24 +64,24 @@ export function NewMapModal({ isOpen, defaultName, onClose, onCreate }: NewMapMo
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-sm bg-[#1F2023] border border-[#34363C] rounded-[4px] overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 bg-[#24262A] border-b border-[#32343A]">
-          <h2 id="new-map-title" className="text-sm font-semibold text-[#F3F4F6]">
+      <div className="w-full max-w-sm bg-[#171A23] ring-1 ring-white/10 rounded-[28px] overflow-hidden shadow-2xl">
+        <div className="flex items-center justify-between px-5 py-4 bg-[#1E222E]/70 border-b border-white/6">
+          <h2 id="new-map-title" className="font-display text-base font-semibold text-white tracking-tight">
             New Map
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#32343A] transition-colors cursor-pointer"
+            className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="map-name-input" className="block text-xs font-medium text-[#D1D5DB]">
+            <label htmlFor="map-name-input" className="block text-xs font-medium text-[#C4C9D6]">
               Map name
             </label>
             <input
@@ -95,22 +95,22 @@ export function NewMapModal({ isOpen, defaultName, onClose, onCreate }: NewMapMo
               }}
               placeholder="e.g. Level 1"
               maxLength={48}
-              className="w-full px-3 py-2 bg-[#141517] border border-[#32343A] rounded-[3px] text-sm text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#9CA3AF]"
+              className="w-full px-3.5 py-2.5 bg-[#11131A] border border-white/10 rounded-xl text-sm text-white placeholder:text-[#747B90] focus:outline-none focus:border-[#A8C7FA]"
             />
             {error && (
-              <p className="text-xs text-[#F87171]" role="alert">
+              <p className="text-xs text-[#FFB4AB]" role="alert">
                 {error}
               </p>
             )}
           </div>
 
-          <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-[#D1D5DB]">
+          <div className="space-y-2 p-3.5 rounded-2xl bg-[#1E222E] ring-1 ring-white/6">
+            <span className="block text-xs font-medium text-[#C4C9D6]">
               Grid size (Cells)
             </span>
-            <div className="flex items-center gap-2">
-              <div className="flex-1 flex items-center gap-1.5">
-                <label htmlFor="new-map-cols" className="text-[11px] text-[#8B93A1] font-mono">
+            <div className="flex items-center gap-2.5">
+              <div className="flex-1 flex items-center gap-2">
+                <label htmlFor="new-map-cols" className="text-[11px] text-[#9CA4BA] font-mono">
                   W
                 </label>
                 <input
@@ -120,12 +120,12 @@ export function NewMapModal({ isOpen, defaultName, onClose, onCreate }: NewMapMo
                   max={128}
                   value={gridCols}
                   onChange={(e) => setGridCols(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 bg-[#141517] border border-[#32343A] rounded-[3px] text-xs font-mono tabular-nums text-white focus:outline-none focus:border-[#9CA3AF]"
+                  className="w-full px-3 py-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono tabular-nums text-white focus:outline-none focus:border-[#A8C7FA]"
                 />
               </div>
-              <span className="text-xs text-[#6B7280]" aria-hidden="true">×</span>
-              <div className="flex-1 flex items-center gap-1.5">
-                <label htmlFor="new-map-rows" className="text-[11px] text-[#8B93A1] font-mono">
+              <span className="text-xs text-[#747B90]" aria-hidden="true">×</span>
+              <div className="flex-1 flex items-center gap-2">
+                <label htmlFor="new-map-rows" className="text-[11px] text-[#9CA4BA] font-mono">
                   H
                 </label>
                 <input
@@ -135,23 +135,23 @@ export function NewMapModal({ isOpen, defaultName, onClose, onCreate }: NewMapMo
                   max={128}
                   value={gridRows}
                   onChange={(e) => setGridRows(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 bg-[#141517] border border-[#32343A] rounded-[3px] text-xs font-mono tabular-nums text-white focus:outline-none focus:border-[#9CA3AF]"
+                  className="w-full px-3 py-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono tabular-nums text-white focus:outline-none focus:border-[#A8C7FA]"
                 />
               </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2E3036]">
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/6">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[36px] px-3.5 py-1.5 text-xs font-medium text-[#D1D5DB] hover:text-white bg-[#282A2F] hover:bg-[#32353B] border border-[#383B42] rounded-[3px] transition-colors cursor-pointer"
+              className="m3-motion m3-press h-9 px-4 text-xs font-medium text-[#DAE2F9] hover:text-white bg-[#262B3A] hover:bg-[#303749] rounded-full cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="min-h-[36px] px-4 py-1.5 text-xs font-semibold text-[#141517] bg-[#E5E7EB] hover:bg-white rounded-[3px] transition-colors cursor-pointer"
+              className="m3-motion m3-press h-9 px-5 text-xs font-semibold text-[#062E6F] bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full cursor-pointer"
             >
               Add Map
             </button>

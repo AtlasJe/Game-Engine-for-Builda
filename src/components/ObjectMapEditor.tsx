@@ -10,23 +10,37 @@ import {
 } from 'lucide-react';
 import type {
   CharacterConfig,
+  ChildObjectAttachment,
   CollisionBoxConfig,
+  CustomComponentDefinition,
   HitboxConfig,
   ObjectAnimationsConfig,
   ObjectAssetType,
+  ObjectComponentInstance,
+  ObjectLocalAttribute,
   ObjectScript,
+  ObjectTeam,
+  TextureFitMode,
   UniversalAsset,
 } from '../types/asset';
-import type { TextureFilter } from '../types/project';
+import type {
+  GameTeam,
+  GameVariable,
+  GameVariableTable,
+  TextureFilter,
+} from '../types/project';
 import { normalizeObjectAnimations } from '../utils/animations';
 import { hexToRgba } from '../utils/color';
+import { normalizeComponents } from '../utils/components';
 import {
-  DEFAULT_CHARACTER_CONFIG,
+  getDefaultCharacterConfig,
   getDefaultCollisionBox,
   getObjectTypeMeta,
   normalizeCharacterConfig,
+  normalizeChildObjects,
   normalizeCollisionBox,
   normalizeHitboxes,
+  normalizeLocalAttributes,
 } from '../utils/objects';
 import { normalizeObjectScripts } from '../utils/scripts';
 import { type ActiveColliderTarget, MapColliderOverlay } from './MapColliderOverlay';
@@ -39,6 +53,12 @@ interface ObjectMapEditorProps {
   editingObject: UniversalAsset | null;
   allAssets: UniversalAsset[];
   textureFilter?: TextureFilter;
+  customComponents?: CustomComponentDefinition[];
+  onSaveCustomComponent?: (def: CustomComponentDefinition) => void;
+  variables?: GameVariable[];
+  variableTables?: GameVariableTable[];
+  teams?: GameTeam[];
+  onCreateTeam?: (team: GameTeam) => void;
   onClose: () => void;
   onSaveAsset: (asset: UniversalAsset) => Promise<void> | void;
   onDeleteAsset?: (assetId: string) => Promise<void> | void;
@@ -64,6 +84,12 @@ export function ObjectMapEditor({
   editingObject,
   allAssets,
   textureFilter = 'nearest',
+  customComponents = [],
+  onSaveCustomComponent,
+  variables = [],
+  variableTables = [],
+  teams = [],
+  onCreateTeam,
   onClose,
   onSaveAsset,
   onDeleteAsset,
@@ -75,12 +101,24 @@ export function ObjectMapEditor({
   const [objectType, setObjectType] = useState<ObjectAssetType>(initialType);
   const [name, setName] = useState('');
   const [spriteAssetId, setSpriteAssetId] = useState<string | undefined>(undefined);
-  const [characterConfig, setCharacterConfig] = useState<CharacterConfig>(DEFAULT_CHARACTER_CONFIG);
+  const [description, setDescription] = useState('');
+  const [tintColor, setTintColor] = useState('#FFFFFF');
+  const [opacity, setOpacity] = useState(100);
+  const [textureFit, setTextureFit] = useState<TextureFitMode>('stretch');
+  const [team, setTeam] = useState<ObjectTeam>('');
+  const [enabled, setEnabled] = useState(true);
+  const [blockBullets, setBlockBullets] = useState(true);
+  const [childObjects, setChildObjects] = useState<ChildObjectAttachment[]>([]);
+  const [components, setComponents] = useState<ObjectComponentInstance[]>([]);
+  const [characterConfig, setCharacterConfig] = useState<CharacterConfig>(() =>
+    getDefaultCharacterConfig(initialType)
+  );
   const [collisionBox, setCollisionBox] = useState<CollisionBoxConfig>(() =>
     getDefaultCollisionBox(initialType)
   );
   const [hitboxes, setHitboxes] = useState<HitboxConfig[]>([]);
   const [scripts, setScripts] = useState<ObjectScript[]>([]);
+  const [localAttributes, setLocalAttributes] = useState<ObjectLocalAttribute[]>([]);
   const [animations, setAnimations] = useState<ObjectAnimationsConfig>({});
   const [error, setError] = useState('');
 
@@ -139,10 +177,28 @@ export function ObjectMapEditor({
     setObjectType(type);
     setName(editingObject?.name ?? getObjectTypeMeta(type).defaultName);
     setSpriteAssetId(editingObject?.spriteAssetId);
-    setCharacterConfig(normalizeCharacterConfig(editingObject?.characterConfig));
+    setDescription(editingObject?.description ?? '');
+    setTintColor(editingObject?.tintColor ?? '#FFFFFF');
+    setOpacity(
+      typeof editingObject?.opacity === 'number' && Number.isFinite(editingObject.opacity)
+        ? editingObject.opacity
+        : 100
+    );
+    setTextureFit(editingObject?.textureFit ?? 'stretch');
+    setTeam(type === 'decoration' ? '' : editingObject?.team ?? '');
+    setEnabled(editingObject?.enabled !== false);
+    setBlockBullets(
+      typeof editingObject?.blockBullets === 'boolean'
+        ? editingObject.blockBullets
+        : type === 'block'
+    );
+    setChildObjects(normalizeChildObjects(editingObject?.childObjects));
+    setComponents(normalizeComponents(editingObject?.components));
+    setCharacterConfig(normalizeCharacterConfig(editingObject?.characterConfig, type));
     setCollisionBox(normalizeCollisionBox(editingObject?.collisionBox, type));
-    setHitboxes(normalizeHitboxes(editingObject?.hitboxes));
+    setHitboxes(type === 'decoration' ? [] : normalizeHitboxes(editingObject?.hitboxes));
     setScripts(normalizeObjectScripts(editingObject?.scripts));
+    setLocalAttributes(normalizeLocalAttributes(editingObject?.localAttributes));
     setAnimations(normalizeObjectAnimations(editingObject?.animations, type));
     setError('');
     setPreviewScale(2);
@@ -204,9 +260,19 @@ export function ObjectMapEditor({
       setName(getObjectTypeMeta(nextType).defaultName);
     }
     setObjectType(nextType);
+    if (nextType === 'decoration') {
+      setTeam('');
+      setHitboxes([]);
+      setInspectorTab('general');
+    } else if (nextType === 'prop' || nextType === 'character') {
+      setCharacterConfig((prev) => ({
+        ...prev,
+        controlMode: nextType === 'prop' ? 'none' : 'player',
+      }));
+    }
     setCollisionBox((prev) => ({
       ...prev,
-      enabled: nextType === 'block' || nextType === 'character',
+      enabled: nextType !== 'decoration',
     }));
   };
 
@@ -226,11 +292,23 @@ export function ObjectMapEditor({
       dataUrl: '',
       objectType: lockedType,
       spriteAssetId,
+      description,
+      tintColor,
+      opacity,
+      textureFit,
+      team: lockedType === 'decoration' ? '' : team,
+      enabled,
+      blockBullets: lockedType === 'block' ? blockBullets : undefined,
+      childObjects: normalizeChildObjects(childObjects),
+      components: normalizeComponents(components),
       characterConfig:
-        lockedType === 'character' ? normalizeCharacterConfig(characterConfig) : undefined,
+        lockedType === 'character' || lockedType === 'prop'
+          ? normalizeCharacterConfig(characterConfig, lockedType)
+          : undefined,
       collisionBox: normalizeCollisionBox(collisionBox, lockedType),
-      hitboxes: normalizeHitboxes(hitboxes),
+      hitboxes: lockedType === 'decoration' ? [] : normalizeHitboxes(hitboxes),
       scripts: normalizeObjectScripts(scripts),
+      localAttributes: normalizeLocalAttributes(localAttributes),
       animations: normalizeObjectAnimations(animations, lockedType),
       createdAt: editingObject?.createdAt ?? now,
       updatedAt: now,
@@ -365,46 +443,46 @@ export function ObjectMapEditor({
     dragModeRef.current = { kind: 'none', startClientX: 0, startClientY: 0, origX: 0, origY: 0 };
   };
 
-  const colliderInteractive = true;
+  const colliderInteractive = objectType !== 'decoration';
 
   return (
     <div
-      className="fixed inset-0 z-[65] bg-[#090A0D] text-white flex flex-col select-none overflow-hidden"
+      className="fixed inset-0 z-[65] bg-[#0B0D12] text-[#E4E6F0] flex flex-col gap-2 p-2 select-none overflow-hidden"
       aria-label={editingObject ? `Edit global ${meta.label}` : `Create global ${meta.label}`}
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Top Bar */}
-      <header className="h-12 px-3 sm:px-4 bg-[#141518] border-b border-[#26282E] flex items-center justify-between gap-3 shrink-0">
+      <header className="h-13 px-3.5 bg-[#171A23] ring-1 ring-white/8 rounded-[20px] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[3px] bg-[#1E2025] hover:bg-[#282B32] border border-[#34363C] text-xs font-medium text-[#E5E7EB] hover:text-white transition-colors shrink-0 cursor-pointer"
+            className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Back</span>
           </button>
 
           <div className="flex items-center gap-2 min-w-0">
-            <ObjectTypeGlyph type={objectType} className="w-4 h-4 text-[#9CA3AF] shrink-0" />
-            <span className="text-xs font-semibold text-white truncate">
+            <ObjectTypeGlyph type={objectType} className="w-4 h-4 text-[#A8C7FA] shrink-0" />
+            <span className="font-display text-sm font-semibold text-[#E4E6F0] truncate">
               {editingObject ? `Global ${meta.label}: ${name || meta.label}` : `New Global ${meta.label}`}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
           {/* Preview Scale */}
-          <div className="hidden sm:flex items-center bg-[#101114] border border-[#2C2F37] rounded-[3px] p-0.5">
+          <div className="hidden sm:flex items-center bg-[#11131A] ring-1 ring-white/8 rounded-full p-0.5">
             {[1, 2, 3].map((scale) => (
               <button
                 key={scale}
                 type="button"
                 onClick={() => handleScaleChange(scale)}
-                className={`h-6 px-2 text-[10px] font-mono rounded-[2px] cursor-pointer ${
+                className={`m3-motion h-6 px-2.5 text-[11px] font-mono rounded-full cursor-pointer ${
                   previewScale === scale
-                    ? 'bg-[#2E323C] text-white font-semibold'
-                    : 'text-[#8B93A1] hover:text-white'
+                    ? 'bg-[#244075] text-[#D6E3FF] font-semibold'
+                    : 'text-[#9CA4BA] hover:text-white'
                 }`}
               >
                 {scale}×
@@ -413,7 +491,7 @@ export function ObjectMapEditor({
           </div>
 
           {/* Bg Swatches */}
-          <div className="hidden md:flex items-center gap-1 px-1.5 py-1 bg-[#101114] border border-[#2C2F37] rounded-[3px]">
+          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 bg-[#11131A] ring-1 ring-white/8 rounded-full">
             {PREVIEW_BG_SWATCHES.map((sw) => (
               <button
                 key={sw}
@@ -421,8 +499,10 @@ export function ObjectMapEditor({
                 onClick={() => setPreviewBg(sw)}
                 aria-label={`Set preview map background ${sw}`}
                 style={{ backgroundColor: sw }}
-                className={`w-4 h-4 rounded-[2px] border cursor-pointer ${
-                  previewBg === sw ? 'border-white ring-1 ring-white' : 'border-[#4B5563]'
+                className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                  previewBg === sw
+                    ? 'ring-2 ring-[#A8C7FA] ring-offset-2 ring-offset-[#11131A] scale-110'
+                    : 'ring-1 ring-white/25 hover:scale-105'
                 }`}
               />
             ))}
@@ -431,10 +511,10 @@ export function ObjectMapEditor({
           <button
             type="button"
             onClick={() => setShowGrid((v) => !v)}
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[3px] border text-xs font-medium cursor-pointer ${
+            className={`m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium cursor-pointer ${
               showGrid
-                ? 'bg-[#252830] border-[#4B5563] text-white'
-                : 'bg-[#1E2025] border-[#34363C] text-[#9CA3AF] hover:text-white'
+                ? 'bg-[#244075] text-[#D6E3FF]'
+                : 'bg-[#262B3A] hover:bg-[#303749] text-[#9CA4BA] hover:text-white'
             }`}
           >
             <Grid3X3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -448,7 +528,7 @@ export function ObjectMapEditor({
                 await onDeleteAsset(editingObject.id);
                 onClose();
               }}
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[3px] bg-[#2B1D1F] hover:bg-[#3A2224] border border-[#7F1D1D] text-xs font-medium text-[#FCA5A5] cursor-pointer"
+              className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#5C1E24] hover:bg-[#70262D] text-xs font-medium text-[#FFDAD6] cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Delete</span>
@@ -458,7 +538,7 @@ export function ObjectMapEditor({
           <button
             type="button"
             onClick={handleSaveObject}
-            className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[3px] bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold cursor-pointer"
+            className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-4 rounded-full bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold cursor-pointer shadow-sm"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{editingObject ? 'Save Global' : `Create ${meta.label}`}</span>
@@ -467,13 +547,13 @@ export function ObjectMapEditor({
       </header>
 
       {error && (
-        <div className="px-4 py-1.5 bg-[#2B1D1F] border-b border-[#7F1D1D] text-xs text-[#FCA5A5] shrink-0">
+        <div className="px-4 py-2 rounded-2xl bg-[#5C1E24] text-xs text-[#FFDAD6] shrink-0">
           {error}
         </div>
       )}
 
       {/* Map Studio + Inline Inspector */}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row gap-2 min-h-0 overflow-hidden">
         {/* Object Map Preview Canvas */}
         <main
           ref={viewportRef}
@@ -481,7 +561,7 @@ export function ObjectMapEditor({
           onPointerMove={handleViewportPointerMove}
           onPointerUp={handleViewportPointerUp}
           onPointerCancel={handleViewportPointerUp}
-          className="flex-1 relative overflow-hidden touch-none bg-[#090A0D] cursor-grab active:cursor-grabbing"
+          className="flex-1 relative overflow-hidden touch-none bg-[#090B10] rounded-[22px] ring-1 ring-white/8 cursor-grab active:cursor-grabbing"
         >
           <div
             className="absolute top-0 left-0 pointer-events-none"
@@ -501,24 +581,48 @@ export function ObjectMapEditor({
                 transform: `translate3d(${objPos.x}px, ${objPos.y}px, 0)`,
                 width: `${objSize}px`,
                 height: `${objSize}px`,
+                opacity: enabled ? opacity / 100 : (opacity / 100) * 0.35,
               }}
-              className="pointer-events-auto absolute top-0 left-0 flex items-center justify-center ring-1 ring-white/45 cursor-move"
+              className="pointer-events-auto absolute top-0 left-0 flex items-center justify-center ring-1 ring-[#A8C7FA]/60 cursor-move"
             >
               {assignedDrawing ? (
-                <img
-                  src={assignedDrawing.dataUrl}
-                  alt={name || meta.label}
-                  referrerPolicy="no-referrer"
-                  className={`w-full h-full object-contain pointer-events-none ${
-                    textureFilter === 'nearest' && assignedDrawing.canvasType !== 'smooth'
-                      ? '[image-rendering:pixelated]'
-                      : ''
-                  }`}
-                />
+                textureFit === 'tile' ? (
+                  <div
+                    style={{
+                      backgroundImage: `url(${assignedDrawing.dataUrl})`,
+                      backgroundRepeat: 'repeat',
+                      backgroundSize: `${Math.max(16, Math.round(objSize / 2))}px ${Math.max(16, Math.round(objSize / 2))}px`,
+                    }}
+                    className={`w-full h-full pointer-events-none ${
+                      textureFilter === 'nearest' && assignedDrawing.canvasType !== 'smooth'
+                        ? '[image-rendering:pixelated]'
+                        : ''
+                    }`}
+                  />
+                ) : (
+                  <img
+                    src={assignedDrawing.dataUrl}
+                    alt={name || meta.label}
+                    referrerPolicy="no-referrer"
+                    className={`w-full h-full pointer-events-none ${
+                      textureFit === 'cover' ? 'object-cover' : 'object-fill'
+                    } ${
+                      textureFilter === 'nearest' && assignedDrawing.canvasType !== 'smooth'
+                        ? '[image-rendering:pixelated]'
+                        : ''
+                    }`}
+                  />
+                )
               ) : (
-                <div className="w-full h-full bg-[#24262C]/85 border border-[#4B5563] flex items-center justify-center pointer-events-none">
-                  <ObjectTypeGlyph type={objectType} className="w-6 h-6 text-[#D1D5DB]" />
+                <div className="w-full h-full bg-[#1E222E]/85 ring-1 ring-white/15 flex items-center justify-center pointer-events-none">
+                  <ObjectTypeGlyph type={objectType} className="w-6 h-6 text-[#C4C9DB]" />
                 </div>
+              )}
+              {tintColor && tintColor.toUpperCase() !== '#FFFFFF' && (
+                <div
+                  style={{ backgroundColor: tintColor, mixBlendMode: 'multiply' }}
+                  className="absolute inset-0 pointer-events-none opacity-65"
+                />
               )}
 
               {colliderInteractive && (
@@ -580,27 +684,29 @@ export function ObjectMapEditor({
           </div>
 
           {/* Studio Hint */}
-          <div className="absolute top-3 left-3 z-20 px-2.5 py-1 bg-[#141518]/90 border border-[#2B2E36] rounded-[3px] text-[11px] text-[#9CA3AF] pointer-events-none">
-            Global Object Map · Drag Collision Box or Hitboxes directly on object · Scroll / Pinch to zoom
+          <div className="absolute top-3 left-3 z-20 px-3.5 py-1.5 bg-[#232836]/90 backdrop-blur-md ring-1 ring-white/10 rounded-full text-[11px] text-[#C4C9DB] pointer-events-none shadow-lg">
+            {objectType === 'decoration'
+              ? 'Global Object Map · Decorations are visual/interactable (no collisions or team) · Scroll or pinch to zoom'
+              : 'Global Object Map · Drag Collision Box or Hitboxes directly on object · Scroll or pinch to zoom'}
           </div>
 
           {/* Bottom-Right Zoom Controls */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-3 right-3 z-20 flex items-center gap-1 px-2 py-1 bg-[#1B1C20]/90 border border-[#32343A] rounded-[4px] text-[11px] font-mono tabular-nums text-[#D1D5DB]"
+            className="absolute bottom-3 right-3 z-20 flex items-center gap-0.5 px-2 py-1 bg-[#232836]/90 backdrop-blur-md ring-1 ring-white/10 rounded-full text-[11px] font-mono tabular-nums text-[#DAE2F9] shadow-xl"
           >
             <button
               type="button"
               onClick={() => handleZoomStep(-1)}
               aria-label="Zoom out"
-              className="w-6 h-6 flex items-center justify-center rounded-[2px] hover:bg-[#2A2D34] cursor-pointer"
+              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={centerPreviewBoard}
-              className="px-1.5 h-6 rounded-[2px] hover:bg-[#2A2D34] cursor-pointer"
+              className="px-2 h-7 rounded-full hover:bg-white/10 cursor-pointer"
             >
               {Math.round(zoom * 100)}%
             </button>
@@ -608,7 +714,7 @@ export function ObjectMapEditor({
               type="button"
               onClick={() => handleZoomStep(1)}
               aria-label="Zoom in"
-              className="w-6 h-6 flex items-center justify-center rounded-[2px] hover:bg-[#2A2D34] cursor-pointer"
+              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -617,7 +723,7 @@ export function ObjectMapEditor({
               onClick={centerPreviewBoard}
               aria-label="Center preview"
               title="Center preview"
-              className="w-6 h-6 flex items-center justify-center rounded-[2px] hover:bg-[#2A2D34] text-white cursor-pointer"
+              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
             >
               <LocateFixed className="w-3.5 h-3.5" />
             </button>
@@ -626,7 +732,7 @@ export function ObjectMapEditor({
 
         {/* Right Inline Inspector Toolbar */}
         <aside
-          className="w-full lg:w-80 xl:w-[340px] h-72 lg:h-auto shrink-0 bg-[#141518] border-t lg:border-t-0 lg:border-l border-[#26282E] flex flex-col min-h-0"
+          className="w-full lg:w-[348px] xl:w-[368px] h-72 lg:h-auto shrink-0 bg-[#171A23] ring-1 ring-white/8 rounded-[22px] flex flex-col min-h-0 overflow-hidden"
           aria-label="Global Object Inspector"
         >
           <PlacementInspectorPanel
@@ -658,8 +764,34 @@ export function ObjectMapEditor({
             onChangeHitboxes={setHitboxes}
             scripts={scripts}
             onChangeScripts={setScripts}
+            localAttributes={localAttributes}
+            onChangeLocalAttributes={setLocalAttributes}
             animations={animations}
             onChangeAnimations={setAnimations}
+            description={description}
+            onChangeDescription={setDescription}
+            tintColor={tintColor}
+            onChangeTintColor={setTintColor}
+            opacity={opacity}
+            onChangeOpacity={setOpacity}
+            textureFit={textureFit}
+            onChangeTextureFit={setTextureFit}
+            team={team}
+            onChangeTeam={setTeam}
+            teams={teams}
+            onCreateTeam={onCreateTeam}
+            enabled={enabled}
+            onChangeEnabled={setEnabled}
+            blockBullets={blockBullets}
+            onChangeBlockBullets={setBlockBullets}
+            childObjects={childObjects}
+            onChangeChildObjects={setChildObjects}
+            components={components}
+            onChangeComponents={setComponents}
+            customComponents={customComponents}
+            onSaveCustomComponent={onSaveCustomComponent}
+            variables={variables}
+            variableTables={variableTables}
             allAssets={allAssets}
             textureFilter={textureFilter}
             onSaveAsset={onSaveAsset}

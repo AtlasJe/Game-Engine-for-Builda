@@ -1416,14 +1416,14 @@ export function DrawingEditor({
   const strokeUnit = Math.max(0.4, config.size / 260);
 
   return (
-    <div className="fixed inset-0 z-[80] bg-[#0B0C0E] text-white flex flex-col select-none">
-      <header className="h-12 px-3 sm:px-4 bg-[#16171B] border-b border-[#2A2C33] flex items-center justify-between gap-3 shrink-0">
+    <div className="fixed inset-0 z-[80] bg-[#0B0D12] text-[#E4E6F0] flex flex-col p-2 gap-2 select-none">
+      <header className="h-13 px-3 sm:px-4 bg-[#171A23] ring-1 ring-white/8 rounded-[20px] flex items-center justify-between gap-3 shrink-0 shadow-md">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close drawing editor"
-            className="w-8 h-8 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#26282F] transition-colors cursor-pointer"
+            className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/8 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1440,7 +1440,7 @@ export function DrawingEditor({
             onClick={() => importInputRef.current?.click()}
             title="Import image onto canvas"
             aria-label="Import image onto canvas"
-            className="w-8 h-8 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#26282F] transition-colors cursor-pointer"
+            className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/8 cursor-pointer"
           >
             <ImagePlus className="w-4 h-4" />
           </button>
@@ -1451,18 +1451,18 @@ export function DrawingEditor({
             onChange={(e) => setName(e.target.value)}
             aria-label="Drawing name"
             maxLength={40}
-            className="w-36 sm:w-48 h-8 px-2.5 bg-[#101114] border border-[#2E3036] rounded-[3px] text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
+            className="w-36 sm:w-48 h-8 px-3 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-[#A8C7FA]"
           />
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 bg-[#11131A] ring-1 ring-white/8 rounded-full p-1">
           <button
             type="button"
             onClick={handleUndo}
             disabled={historyIndex <= 0}
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            className="w-8 h-8 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#26282F] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+            className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
           >
             <Undo2 className="w-4 h-4" />
           </button>
@@ -1472,7 +1472,7 @@ export function DrawingEditor({
             disabled={historyIndex >= historyRef.current.length - 1}
             aria-label="Redo"
             title="Redo (Ctrl+Y)"
-            className="w-8 h-8 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#26282F] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+            className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
           >
             <Redo2 className="w-4 h-4" />
           </button>
@@ -1484,7 +1484,7 @@ export function DrawingEditor({
             onClick={() => setIsSizeModalOpen(true)}
             aria-label="Canvas settings"
             title="Canvas Size"
-            className="w-8 h-8 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#26282F] transition-colors cursor-pointer"
+            className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/8 cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
@@ -1492,7 +1492,7 @@ export function DrawingEditor({
           <button
             type="button"
             onClick={handleSaveDrawing}
-            className="inline-flex items-center gap-1.5 h-8 px-3.5 bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold rounded-[3px] transition-colors cursor-pointer"
+            className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Done</span>
@@ -1500,10 +1500,10 @@ export function DrawingEditor({
         </div>
       </header>
 
-      <div className="flex-1 relative flex items-center justify-center px-4 pt-4 pb-28 sm:p-8 overflow-hidden">
-        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 sm:bottom-auto sm:left-3 sm:top-1/2 sm:translate-x-0 sm:-translate-y-1/2 z-20 bg-[#1B1C20] border border-[#32343A] rounded-[4px] px-3 py-1.5 sm:p-2 flex flex-row sm:flex-col items-center gap-3 sm:gap-2">
+      <div className="flex-1 relative flex items-center justify-center px-4 pt-4 pb-28 sm:p-8 overflow-hidden bg-[#11131A] ring-1 ring-white/8 rounded-[22px]">
+        <div className="absolute bottom-18 left-1/2 -translate-x-1/2 sm:bottom-auto sm:left-4 sm:top-1/2 sm:translate-x-0 sm:-translate-y-1/2 z-20 bg-[#1E222E]/95 backdrop-blur-md ring-1 ring-white/12 rounded-[22px] px-3.5 py-2 sm:p-3 flex flex-row sm:flex-col items-center gap-3 sm:gap-2.5 shadow-xl">
           <div className="flex flex-row sm:flex-col items-center gap-2">
-            <span className="font-mono tabular-nums text-[10px] text-[#D1D5DB] w-7 sm:w-auto text-center">
+            <span className="font-mono tabular-nums text-[10px] text-[#DAE2F9] w-8 sm:w-auto text-center">
               {brushSize}px
             </span>
             <input
@@ -1513,12 +1513,12 @@ export function DrawingEditor({
               value={brushSize}
               onChange={(e) => setBrushSize(Number(e.target.value))}
               aria-label="Brush size"
-              className="w-20 accent-[#E5E7EB] cursor-pointer"
+              className="m3-slider w-20 cursor-pointer"
             />
           </div>
-          <div className="w-px h-5 sm:w-full sm:h-auto sm:pt-1.5 sm:border-t border-[#2A2C33] bg-[#2A2C33] sm:bg-transparent shrink-0 sm:hidden" aria-hidden="true" />
-          <div className="sm:w-full sm:pt-1.5 sm:border-t border-[#2A2C33] flex flex-row sm:flex-col items-center gap-2 sm:gap-1">
-            <span className="font-mono tabular-nums text-[10px] text-[#9CA3AF] w-7 sm:w-auto text-center">
+          <div className="w-px h-5 sm:w-full sm:h-auto sm:pt-2 sm:border-t border-white/10 bg-white/10 sm:bg-transparent shrink-0 sm:hidden" aria-hidden="true" />
+          <div className="sm:w-full sm:pt-2 sm:border-t border-white/10 flex flex-row sm:flex-col items-center gap-2 sm:gap-1.5">
+            <span className="font-mono tabular-nums text-[10px] text-[#9CA4BA] w-8 sm:w-auto text-center">
               {opacity}%
             </span>
             <input
@@ -1528,12 +1528,12 @@ export function DrawingEditor({
               value={opacity}
               onChange={(e) => setOpacity(Number(e.target.value))}
               aria-label="Brush opacity"
-              className="w-20 accent-[#E5E7EB] cursor-pointer"
+              className="m3-slider w-20 cursor-pointer"
             />
           </div>
         </div>
 
-        <div className="relative w-full max-w-[460px] aspect-square border border-[#34363C] bg-[#16171B]">
+        <div className="relative w-full max-w-[460px] aspect-square ring-1 ring-white/15 rounded-2xl overflow-hidden bg-[#171A23] shadow-2xl">
           <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
             <defs>
               <pattern id="editor-checker" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -1679,14 +1679,14 @@ export function DrawingEditor({
         </div>
 
         {(selection || hasClipboard) && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1 bg-[#1B1C20] border border-[#32343A] rounded-[4px]">
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1 bg-[#1E222E]/95 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-xl">
             {selection && (
               <>
                 <button
                   type="button"
                   onClick={handleCutSelection}
                   title="Cut selection (Ctrl+X)"
-                  className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34] rounded-[2px] whitespace-nowrap cursor-pointer"
+                  className="m3-motion inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 rounded-full whitespace-nowrap cursor-pointer"
                 >
                   <Scissors className="w-3.5 h-3.5" />
                   <span>Cut</span>
@@ -1695,7 +1695,7 @@ export function DrawingEditor({
                   type="button"
                   onClick={handleCopySelection}
                   title="Copy selection (Ctrl+C)"
-                  className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34] rounded-[2px] whitespace-nowrap cursor-pointer"
+                  className="m3-motion inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 rounded-full whitespace-nowrap cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copy</span>
@@ -1708,7 +1708,7 @@ export function DrawingEditor({
                 type="button"
                 onClick={handlePasteClipboard}
                 title="Paste (Ctrl+V)"
-                className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34] rounded-[2px] whitespace-nowrap cursor-pointer"
+                className="m3-motion inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 rounded-full whitespace-nowrap cursor-pointer"
               >
                 <ClipboardPaste className="w-3.5 h-3.5" />
                 <span>Paste</span>
@@ -1721,17 +1721,17 @@ export function DrawingEditor({
                   type="button"
                   onClick={handleDeleteSelection}
                   title="Clear selection (Delete)"
-                  className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-[#FCA5A5] hover:bg-[#2B1D1F] rounded-[2px] whitespace-nowrap cursor-pointer"
+                  className="m3-motion inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-medium text-[#FFDAD6] hover:bg-[#5C1E24]/70 rounded-full whitespace-nowrap cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Clear</span>
                 </button>
-                <div className="w-px h-4 bg-[#32343A] mx-0.5" aria-hidden="true" />
+                <div className="w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => commitFloatingSelection(true, true)}
                   title="Deselect (Esc)"
-                  className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold bg-[#E5E7EB] text-[#141517] hover:bg-white rounded-[2px] whitespace-nowrap cursor-pointer"
+                  className="m3-motion m3-press inline-flex items-center gap-1 h-7 px-3 text-[11px] font-semibold bg-[#A8C7FA] text-[#062E6F] hover:bg-[#C2D8FC] rounded-full whitespace-nowrap cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>Deselect</span>
@@ -1761,20 +1761,20 @@ export function DrawingEditor({
         )}
 
         {showLayersPopover && (
-          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 w-64 bg-[#1B1C20] border border-[#34363C] rounded-[4px] overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-3 py-2 bg-[#23252A] border-b border-[#32343A]">
-              <span className="text-xs font-semibold text-white">Layers</span>
+          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 w-68 bg-[#1E222E] ring-1 ring-white/12 rounded-[24px] overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-2.5 bg-[#242938] border-b border-white/8">
+              <span className="font-display text-xs font-semibold text-white">Layers</span>
               <button
                 type="button"
                 onClick={handleAddLayer}
                 aria-label="Add layer"
-                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] bg-[#2E3138] hover:bg-[#3A3E47] rounded-[2px] text-white cursor-pointer"
+                className="m3-motion m3-press inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full text-[#062E6F] cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
                 <span>Add</span>
               </button>
             </div>
-            <ul className="divide-y divide-[#282A30] max-h-52 overflow-y-auto">
+            <ul className="divide-y divide-white/8 max-h-56 overflow-y-auto">
               {[...layers].reverse().map((layer, revIdx) => {
                 const actualIdx = layers.length - 1 - revIdx;
                 const isActive = actualIdx === activeLayerIndex;
@@ -1787,8 +1787,8 @@ export function DrawingEditor({
                       }
                       setActiveLayerIndex(actualIdx);
                     }}
-                    className={`px-3 py-2 space-y-1.5 text-xs cursor-pointer ${
-                      isActive ? 'bg-[#2C2F37] text-white' : 'text-[#9CA3AF] hover:bg-[#23252B]'
+                    className={`m3-motion px-3.5 py-2.5 space-y-1.5 text-xs cursor-pointer ${
+                      isActive ? 'bg-[#244075]/55 text-white' : 'text-[#9CA4BA] hover:bg-white/6'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -1801,7 +1801,7 @@ export function DrawingEditor({
                             handleToggleLayerVisibility(actualIdx);
                           }}
                           aria-label={layer.visible ? 'Hide layer' : 'Show layer'}
-                          className="p-1 text-[#9CA3AF] hover:text-white cursor-pointer"
+                          className="p-1 rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
                         >
                           {layer.visible ? (
                             <Eye className="w-3.5 h-3.5" />
@@ -1817,7 +1817,7 @@ export function DrawingEditor({
                               handleDeleteLayer(actualIdx);
                             }}
                             aria-label="Delete layer"
-                            className="p-1 text-[#9CA3AF] hover:text-[#F87171] cursor-pointer"
+                            className="p-1 rounded-full text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24]/70 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1829,7 +1829,7 @@ export function DrawingEditor({
                       onClick={(e) => e.stopPropagation()}
                       className="flex items-center gap-2"
                     >
-                      <span className="text-[10px] text-[#8B93A1]">Opacity</span>
+                      <span className="text-[10px] text-[#9CA4BA]">Opacity</span>
                       <input
                         type="range"
                         min={0}
@@ -1839,9 +1839,9 @@ export function DrawingEditor({
                           handleChangeLayerOpacity(actualIdx, Number(e.target.value) / 100)
                         }
                         aria-label={`${layer.name} opacity`}
-                        className="flex-1 h-1 accent-[#E5E7EB] cursor-pointer"
+                        className="m3-slider flex-1 cursor-pointer"
                       />
-                      <span className="w-8 text-right font-mono tabular-nums text-[10px] text-[#D1D5DB]">
+                      <span className="w-8 text-right font-mono tabular-nums text-[10px] text-[#DAE2F9]">
                         {Math.round(layer.opacity * 100)}%
                       </span>
                     </div>
@@ -1852,7 +1852,7 @@ export function DrawingEditor({
           </div>
         )}
 
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1 bg-[#1B1C20] border border-[#32343A] rounded-[4px] max-w-[calc(100vw-1rem)] overflow-x-auto">
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1.5 bg-[#1E222E]/95 backdrop-blur-md ring-1 ring-white/12 rounded-full max-w-[calc(100vw-1rem)] overflow-x-auto shadow-2xl">
           {(
             [
               { id: 'pencil', label: 'Pencil', icon: Pencil },
@@ -1874,10 +1874,10 @@ export function DrawingEditor({
                 onClick={() => handleSelectTool(item.id)}
                 aria-label={item.label}
                 title={item.label}
-                className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-[3px] transition-colors cursor-pointer ${
+                className={`m3-motion w-9 h-9 shrink-0 flex items-center justify-center rounded-full cursor-pointer ${
                   active
-                    ? 'bg-[#E5E7EB] text-[#141517]'
-                    : 'text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34]'
+                    ? 'bg-[#A8C7FA] text-[#062E6F] shadow-sm'
+                    : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
                 }`}
               >
                 <Icon className="w-4 h-4" aria-hidden="true" />
@@ -1885,7 +1885,7 @@ export function DrawingEditor({
             );
           })}
 
-          <div className="w-px h-6 bg-[#32343A] mx-0.5 shrink-0" aria-hidden="true" />
+          <div className="w-px h-6 bg-white/12 mx-0.5 shrink-0" aria-hidden="true" />
 
           <button
             type="button"
@@ -1895,11 +1895,11 @@ export function DrawingEditor({
             }}
             aria-label="Color and opacity picker"
             title={`Color ${color} (${opacity}%)`}
-            className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-[3px] transition-colors cursor-pointer ${
-              showColorPopover ? 'bg-[#34373E]' : 'hover:bg-[#2A2D34]'
+            className={`m3-motion w-9 h-9 shrink-0 flex items-center justify-center rounded-full cursor-pointer ${
+              showColorPopover ? 'bg-[#244075]' : 'hover:bg-white/10'
             }`}
           >
-            <span className="relative w-4 h-4 rounded-[2px] border border-white/60 overflow-hidden block">
+            <span className="relative w-4 h-4 rounded-full ring-1 ring-white/70 overflow-hidden block">
               <svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
                 <defs>
                   <pattern id="btn-swatch-chk" width="6" height="6" patternUnits="userSpaceOnUse">
@@ -1926,10 +1926,10 @@ export function DrawingEditor({
             }}
             aria-label="Layers"
             title="Layers"
-            className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-[3px] transition-colors cursor-pointer ${
+            className={`m3-motion w-9 h-9 shrink-0 flex items-center justify-center rounded-full cursor-pointer ${
               showLayersPopover
-                ? 'bg-[#34373E] text-white'
-                : 'text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34]'
+                ? 'bg-[#244075] text-[#D6E3FF]'
+                : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
             }`}
           >
             <Layers className="w-4 h-4" aria-hidden="true" />

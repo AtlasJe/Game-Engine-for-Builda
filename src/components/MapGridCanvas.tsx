@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowDownToLine,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUp,
   Camera,
   Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Copy,
   Crosshair,
   Database,
@@ -14,13 +20,13 @@ import {
   FolderOpen,
   Grid3X3,
   Hand,
+  Layers,
   LocateFixed,
   Lock,
   Magnet,
   MousePointer2,
   Move,
   Palette,
-  PanelLeft,
   Pencil,
   Play,
   Plus,
@@ -38,15 +44,24 @@ import {
 } from 'lucide-react';
 import type {
   CharacterConfig,
+  ChildObjectAttachment,
   CollisionBoxConfig,
+  CustomComponentDefinition,
   HitboxConfig,
   ObjectAnimationsConfig,
   ObjectAssetType,
+  ObjectComponentInstance,
+  ObjectLocalAttribute,
   ObjectScript,
+  ObjectTeam,
+  TextureFitMode,
   UniversalAsset,
 } from '../types/asset';
 import type {
   GameMap,
+  GameTeam,
+  GameVariable,
+  GameVariableTable,
   MapCameraMode,
   MapLayer,
   MapPlacement,
@@ -55,13 +70,17 @@ import type {
 } from '../types/project';
 import { normalizeObjectAnimations } from '../utils/animations';
 import { hexToRgba, normalizeHex } from '../utils/color';
+import { normalizeComponents } from '../utils/components';
 import {
   OBJECT_TYPE_OPTIONS,
   formatCharacterSummary,
   getObjectTypeMeta,
   normalizeCharacterConfig,
+  normalizeChildObjects,
   normalizeCollisionBox,
+  normalizeGameTeams,
   normalizeHitboxes,
+  normalizeLocalAttributes,
   resolveObjectSprite,
   resolvePlacementProps,
 } from '../utils/objects';
@@ -84,11 +103,18 @@ interface MapGridCanvasProps {
   textureFilter: TextureFilter;
   map: GameMap;
   universalAssets: UniversalAsset[];
+  customComponents?: CustomComponentDefinition[];
+  onSaveCustomComponent?: (def: CustomComponentDefinition) => void;
+  variables?: GameVariable[];
+  variableTables?: GameVariableTable[];
+  teams?: GameTeam[];
+  onUpdateTeams?: (teams: GameTeam[]) => void;
   onBack: () => void;
   onRunMap: () => void;
   onOpenAssets: () => void;
   onOpenProjectSettings: () => void;
   onOpenVariables?: () => void;
+  onOpenUiEditor?: () => void;
   onSaveAsset: (asset: UniversalAsset) => Promise<void> | void;
   onDeleteAsset: (assetId: string) => Promise<void> | void;
   onUpdateMapData: (
@@ -105,6 +131,11 @@ interface MapGridCanvasProps {
         | 'cameraFocusX'
         | 'cameraFocusY'
         | 'mainActorPlacementId'
+        | 'cameraConstrained'
+        | 'resetOnExit'
+        | 'mirrorMode'
+        | 'scripts'
+        | 'components'
         | 'layers'
         | 'placements'
       >
@@ -148,15 +179,29 @@ export function MapGridCanvas({
   textureFilter,
   map,
   universalAssets,
+  customComponents = [],
+  onSaveCustomComponent,
+  variables = [],
+  variableTables = [],
+  teams = [],
+  onUpdateTeams,
   onBack,
   onRunMap,
   onOpenAssets,
   onOpenProjectSettings,
   onOpenVariables,
+  onOpenUiEditor,
   onSaveAsset,
   onDeleteAsset,
   onUpdateMapData,
 }: MapGridCanvasProps) {
+  const handleCreateTeam = useCallback(
+    (team: GameTeam) => {
+      if (!onUpdateTeams) return;
+      onUpdateTeams(normalizeGameTeams([...teams, team]));
+    },
+    [onUpdateTeams, teams]
+  );
   const gridSize = map.gridSize || 32;
   const gridCols = map.gridCols || 20;
   const gridRows = map.gridRows || 15;
@@ -164,27 +209,31 @@ export function MapGridCanvas({
   const boardHeight = gridRows * gridSize;
 
   const [tool, setTool] = useState<MapTool>('select');
-  const [showToolbox, setShowToolbox] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
-  );
+  const [showLayersPanel, setShowLayersPanel] = useState<boolean>(false);
+  const [bottomDockCollapsed, setBottomDockCollapsed] = useState(false);
+  const [isInspectorExpanded, setIsInspectorExpanded] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('general');
   const [activeCollider, setActiveCollider] = useState<ActiveColliderTarget>({ kind: 'collision' });
   const [showMapConfigPopover, setShowMapConfigPopover] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [showColliders, setShowColliders] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(true);
+  const [previewParallax, setPreviewParallax] = useState(true);
 
   const [colsInput, setColsInput] = useState(String(gridCols));
   const [rowsInput, setRowsInput] = useState(String(gridRows));
 
-  const [toolboxScope, setToolboxScope] = useState<'global' | 'map' | 'depth'>('global');
-  const [toolboxTab, setToolboxTab] = useState<ObjectAssetType>('block');
-  const [mapFilterType, setMapFilterType] = useState<'all' | ObjectAssetType>('all');
-  const [toolboxSearch, setToolboxSearch] = useState('');
+  const [globalTab, setGlobalTab] = useState<'all' | ObjectAssetType>('all');
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [layerSearch, setLayerSearch] = useState('');
+  const [layerItemsMode, setLayerItemsMode] = useState<'items' | 'all'>('items');
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [selectedPlacementId, setSelectedPlacementId] = useState<string | null>(null);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
+    () => map.layers[0]?.id ?? 'layer-1'
+  );
+  const [expandedLayerId, setExpandedLayerId] = useState<string | null>(
     () => map.layers[0]?.id ?? 'layer-1'
   );
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
@@ -193,6 +242,7 @@ export function MapGridCanvas({
   const [bgHexInput, setBgHexInput] = useState(map.backgroundColor || '#0A0B0D');
   const [pan, setPan] = useState({ x: 40, y: 40 });
   const [zoom, setZoom] = useState(1);
+  const [viewportSize, setViewportSize] = useState({ width: 900, height: 500 });
   const [hoverWorld, setHoverWorld] = useState<{ x: number; y: number } | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
@@ -215,6 +265,8 @@ export function MapGridCanvas({
   const historyIndexRef = useRef(0);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const globalScrollRef = useRef<HTMLDivElement>(null);
+  const focusAnimRef = useRef<number | null>(null);
   const panRef = useRef(pan);
   const zoomRef = useRef(zoom);
   panRef.current = pan;
@@ -245,6 +297,7 @@ export function MapGridCanvas({
     placementOrigW?: number;
     placementOrigH?: number;
     resizeHandle?: ResizeHandleDir;
+    dragActivated?: boolean;
     didMutate?: boolean;
   }>({
     mode: 'none',
@@ -289,8 +342,36 @@ export function MapGridCanvas({
   }, [gridCols, gridRows]);
 
   useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewportSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateSize);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (focusAnimRef.current !== null) {
+        window.cancelAnimationFrame(focusAnimRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!map.layers.some((l) => l.id === activeLayerId) && map.layers[0]) {
       setActiveLayerId(map.layers[0].id);
+      setExpandedLayerId(map.layers[0].id);
     }
   }, [map.layers, activeLayerId]);
 
@@ -386,14 +467,15 @@ export function MapGridCanvas({
     return rec;
   }, [universalAssets]);
 
-  const toolboxObjects = useMemo(() => {
-    const q = toolboxSearch.trim().toLowerCase();
+  const globalFilteredObjects = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
     return universalAssets.filter((asset) => {
-      if (asset.kind !== 'object' || asset.objectType !== toolboxTab) return false;
+      if (asset.kind !== 'object') return false;
+      if (globalTab !== 'all' && asset.objectType !== globalTab) return false;
       if (!q) return true;
       return asset.name.toLowerCase().includes(q);
     });
-  }, [universalAssets, toolboxTab, toolboxSearch]);
+  }, [universalAssets, globalTab, globalSearch]);
 
   const activeObject = selectedObjectId ? objectsById.get(selectedObjectId) ?? null : null;
   const activeLayer = map.layers.find((l) => l.id === activeLayerId) ?? map.layers[0] ?? null;
@@ -401,8 +483,9 @@ export function MapGridCanvas({
     map.placements.find((p) => p.id === selectedPlacementId) ?? null;
 
   const selectActiveLayer = useCallback(
-    (nextLayerId: string) => {
+    (nextLayerId: string, expand = true) => {
       setActiveLayerId(nextLayerId);
+      if (expand) setExpandedLayerId(nextLayerId);
       setSelectedPlacementId((prevId) => {
         if (!prevId) return null;
         const sel = map.placements.find((p) => p.id === prevId);
@@ -412,27 +495,51 @@ export function MapGridCanvas({
     [map.placements]
   );
 
-  const inLayerBaseItems = useMemo(() => {
-    const currentLayerId = activeLayer?.id ?? activeLayerId;
-    const currentLayerName = activeLayer?.name ?? 'Layer';
-    return map.placements
-      .filter((placement) => placement.layerId === currentLayerId)
-      .map((placement) => ({
-        placement,
-        resolved: resolvePlacementProps(placement, objectsById, universalAssets),
-        layerName: currentLayerName,
-      }))
-      .filter(({ resolved }) => resolved.objectType !== 'block');
-  }, [map.placements, activeLayer, activeLayerId, objectsById, universalAssets]);
+  const getLayerParallaxShift = useCallback(
+    (layer: MapLayer | null | undefined) => {
+      if (!previewParallax || !layer) return { x: 0, y: 0 };
+      const px =
+        typeof layer.parallaxX === 'number' && Number.isFinite(layer.parallaxX)
+          ? Math.max(0, Math.min(3, layer.parallaxX))
+          : 1;
+      const py =
+        typeof layer.parallaxY === 'number' && Number.isFinite(layer.parallaxY)
+          ? Math.max(0, Math.min(3, layer.parallaxY))
+          : 1;
+      if (px === 1 && py === 1) return { x: 0, y: 0 };
+      const viewCenterWorldX = (viewportSize.width / 2 - pan.x) / zoom;
+      const viewCenterWorldY = (viewportSize.height / 2 - pan.y) / zoom;
+      return {
+        x: (viewCenterWorldX - boardWidth / 2) * (1 - px),
+        y: (viewCenterWorldY - boardHeight / 2) * (1 - py),
+      };
+    },
+    [previewParallax, viewportSize.width, viewportSize.height, pan.x, pan.y, zoom, boardWidth, boardHeight]
+  );
 
-  const mapToolboxItems = useMemo(() => {
-    const q = toolboxSearch.trim().toLowerCase();
-    return inLayerBaseItems.filter(({ resolved }) => {
-      if (mapFilterType !== 'all' && resolved.objectType !== mapFilterType) return false;
-      if (!q) return true;
-      return resolved.name.toLowerCase().includes(q);
-    });
-  }, [inLayerBaseItems, mapFilterType, toolboxSearch]);
+  const activeLayerShift = useMemo(
+    () => getLayerParallaxShift(activeLayer),
+    [getLayerParallaxShift, activeLayer]
+  );
+
+  const getLayerObjectStats = useCallback(
+    (layerId: string) => {
+      const allInLayer = map.placements
+        .filter((p) => p.layerId === layerId)
+        .map((placement) => ({
+          placement,
+          resolved: resolvePlacementProps(placement, objectsById, universalAssets),
+        }));
+      const nonBlocks = allInLayer.filter((item) => item.resolved.objectType !== 'block');
+      return {
+        totalCount: allInLayer.length,
+        nonBlockCount: nonBlocks.length,
+        allInLayer,
+        nonBlocks,
+      };
+    },
+    [map.placements, objectsById, universalAssets]
+  );
 
   const triggerLockedNotice = useCallback((layerName: string) => {
     setLockedNotice(`${layerName} is locked`);
@@ -522,10 +629,20 @@ export function MapGridCanvas({
       patch: {
         name?: string;
         spriteAssetId?: string | null;
+        description?: string;
+        tintColor?: string;
+        opacity?: number;
+        textureFit?: TextureFitMode;
+        team?: ObjectTeam;
+        enabled?: boolean;
+        blockBullets?: boolean;
+        childObjects?: ChildObjectAttachment[];
+        components?: ObjectComponentInstance[];
         characterConfig?: CharacterConfig;
         collisionBox?: CollisionBoxConfig;
         hitboxes?: HitboxConfig[];
         scripts?: ObjectScript[];
+        localAttributes?: ObjectLocalAttribute[];
         animations?: ObjectAnimationsConfig;
       },
       skipHistory = false
@@ -538,6 +655,27 @@ export function MapGridCanvas({
         'spriteAssetId' in patch
           ? patch.spriteAssetId ?? undefined
           : resolved.spriteAssetId;
+      const nextDescription =
+        patch.description !== undefined ? patch.description : resolved.description;
+      const nextTintColor =
+        patch.tintColor !== undefined ? patch.tintColor : resolved.tintColor;
+      const nextOpacity =
+        patch.opacity !== undefined
+          ? Math.max(0, Math.min(100, Math.round(patch.opacity)))
+          : resolved.opacity;
+      const nextTextureFit =
+        patch.textureFit !== undefined ? patch.textureFit : resolved.textureFit;
+      const nextTeam = patch.team !== undefined ? patch.team : resolved.team;
+      const nextEnabled =
+        patch.enabled !== undefined ? patch.enabled : resolved.enabled;
+      const nextBlockBullets =
+        patch.blockBullets !== undefined ? patch.blockBullets : resolved.blockBullets;
+      const nextChildObjects = normalizeChildObjects(
+        patch.childObjects ?? resolved.childObjects
+      );
+      const nextComponents = normalizeComponents(
+        patch.components ?? resolved.components
+      );
       const nextChar =
         nextType === 'character'
           ? normalizeCharacterConfig(patch.characterConfig ?? resolved.characterConfig)
@@ -548,6 +686,9 @@ export function MapGridCanvas({
       );
       const nextHb = normalizeHitboxes(patch.hitboxes ?? resolved.hitboxes);
       const nextScripts = normalizeObjectScripts(patch.scripts ?? resolved.scripts);
+      const nextLocalAttributes = normalizeLocalAttributes(
+        patch.localAttributes ?? resolved.localAttributes
+      );
       const nextAnimations = normalizeObjectAnimations(
         patch.animations ?? resolved.animations,
         nextType
@@ -555,22 +696,48 @@ export function MapGridCanvas({
 
       const g = resolved.globalObject;
       if (g) {
+        const gType = g.objectType ?? 'block';
         const gSprite = g.spriteAssetId ?? undefined;
+        const gDescription = g.description ?? '';
+        const gTintColor = g.tintColor ?? '#FFFFFF';
+        const gOpacity =
+          typeof g.opacity === 'number' && Number.isFinite(g.opacity)
+            ? Math.max(0, Math.min(100, Math.round(g.opacity)))
+            : 100;
+        const gTextureFit: TextureFitMode =
+          g.textureFit === 'cover' || g.textureFit === 'tile' ? g.textureFit : 'stretch';
+        const gTeam: ObjectTeam = typeof g.team === 'string' ? g.team : '';
+        const gEnabled = typeof g.enabled === 'boolean' ? g.enabled : true;
+        const gBlockBullets =
+          typeof g.blockBullets === 'boolean' ? g.blockBullets : gType === 'block';
+        const gChildObjects = normalizeChildObjects(g.childObjects);
+        const gComponents = normalizeComponents(g.components);
         const gChar =
-          g.objectType === 'character'
+          gType === 'character'
             ? normalizeCharacterConfig(g.characterConfig)
             : undefined;
-        const gCb = normalizeCollisionBox(g.collisionBox, g.objectType ?? 'block');
+        const gCb = normalizeCollisionBox(g.collisionBox, gType);
         const gHb = normalizeHitboxes(g.hitboxes);
         const gScripts = normalizeObjectScripts(g.scripts);
-        const gAnimations = normalizeObjectAnimations(g.animations, g.objectType ?? 'block');
+        const gLocalAttributes = normalizeLocalAttributes(g.localAttributes);
+        const gAnimations = normalizeObjectAnimations(g.animations, gType);
         const sameBasics =
           g.name === nextName &&
-          (g.objectType ?? 'block') === nextType &&
+          gType === nextType &&
           gSprite === nextSpriteId &&
+          gDescription === nextDescription &&
+          gTintColor === nextTintColor &&
+          gOpacity === nextOpacity &&
+          gTextureFit === nextTextureFit &&
+          gTeam === nextTeam &&
+          gEnabled === nextEnabled &&
+          gBlockBullets === nextBlockBullets &&
+          JSON.stringify(gChildObjects) === JSON.stringify(nextChildObjects) &&
+          JSON.stringify(gComponents) === JSON.stringify(nextComponents) &&
           JSON.stringify(gCb) === JSON.stringify(nextCb) &&
           JSON.stringify(gHb) === JSON.stringify(nextHb) &&
           JSON.stringify(gScripts) === JSON.stringify(nextScripts) &&
+          JSON.stringify(gLocalAttributes) === JSON.stringify(nextLocalAttributes) &&
           JSON.stringify(gAnimations) === JSON.stringify(nextAnimations);
         const sameChar =
           nextType !== 'character' ||
@@ -586,10 +753,20 @@ export function MapGridCanvas({
         name: nextName,
         objectType: nextType,
         spriteAssetId: nextSpriteId ?? null,
+        description: nextDescription,
+        tintColor: nextTintColor,
+        opacity: nextOpacity,
+        textureFit: nextTextureFit,
+        team: nextTeam,
+        enabled: nextEnabled,
+        blockBullets: nextBlockBullets,
+        childObjects: nextChildObjects,
+        components: nextComponents,
         characterConfig: nextChar,
         collisionBox: nextCb,
         hitboxes: nextHb,
         scripts: nextScripts,
+        localAttributes: nextLocalAttributes,
         animations: nextAnimations,
       };
       handleUpdatePlacement(selectedPlacement.id, { override: nextOverride }, skipHistory);
@@ -607,13 +784,26 @@ export function MapGridCanvas({
       name: resolved.name.trim() || resolved.globalObject.name,
       objectType: resolved.objectType,
       spriteAssetId: resolved.spriteAssetId,
+      description: resolved.description,
+      tintColor: resolved.tintColor,
+      opacity: resolved.opacity,
+      textureFit: resolved.textureFit,
+      team: resolved.objectType === 'decoration' ? '' : resolved.team,
+      enabled: resolved.enabled,
+      blockBullets: resolved.blockBullets,
+      childObjects: normalizeChildObjects(resolved.childObjects),
+      components: normalizeComponents(resolved.components),
       characterConfig:
-        resolved.objectType === 'character'
-          ? normalizeCharacterConfig(resolved.characterConfig)
+        resolved.objectType === 'character' || resolved.objectType === 'prop'
+          ? normalizeCharacterConfig(resolved.characterConfig, resolved.objectType)
           : undefined,
       collisionBox: normalizeCollisionBox(resolved.collisionBox, resolved.objectType),
-      hitboxes: normalizeHitboxes(resolved.hitboxes),
+      hitboxes:
+        resolved.objectType === 'decoration'
+          ? []
+          : normalizeHitboxes(resolved.hitboxes),
       scripts: normalizeObjectScripts(resolved.scripts),
+      localAttributes: normalizeLocalAttributes(resolved.localAttributes),
       animations: normalizeObjectAnimations(resolved.animations, resolved.objectType),
       updatedAt: now,
     };
@@ -640,13 +830,26 @@ export function MapGridCanvas({
       dataUrl: '',
       objectType: resolved.objectType,
       spriteAssetId: resolved.spriteAssetId,
+      description: resolved.description,
+      tintColor: resolved.tintColor,
+      opacity: resolved.opacity,
+      textureFit: resolved.textureFit,
+      team: resolved.objectType === 'decoration' ? '' : resolved.team,
+      enabled: resolved.enabled,
+      blockBullets: resolved.blockBullets,
+      childObjects: normalizeChildObjects(resolved.childObjects),
+      components: normalizeComponents(resolved.components),
       characterConfig:
-        resolved.objectType === 'character'
-          ? normalizeCharacterConfig(resolved.characterConfig)
+        resolved.objectType === 'character' || resolved.objectType === 'prop'
+          ? normalizeCharacterConfig(resolved.characterConfig, resolved.objectType)
           : undefined,
       collisionBox: normalizeCollisionBox(resolved.collisionBox, resolved.objectType),
-      hitboxes: normalizeHitboxes(resolved.hitboxes),
+      hitboxes:
+        resolved.objectType === 'decoration'
+          ? []
+          : normalizeHitboxes(resolved.hitboxes),
       scripts: normalizeObjectScripts(resolved.scripts),
+      localAttributes: normalizeLocalAttributes(resolved.localAttributes),
       animations: normalizeObjectAnimations(resolved.animations, resolved.objectType),
       createdAt: now,
       updatedAt: now,
@@ -669,24 +872,86 @@ export function MapGridCanvas({
     [onDeleteAsset, selectedObjectId, tool]
   );
 
+  const cancelFocusAnimation = useCallback(() => {
+    if (focusAnimRef.current !== null) {
+      window.cancelAnimationFrame(focusAnimRef.current);
+      focusAnimRef.current = null;
+    }
+  }, []);
+
+  const animatePanTo = useCallback(
+    (targetX: number, targetY: number) => {
+      cancelFocusAnimation();
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const startX = panRef.current.x;
+      const startY = panRef.current.y;
+      if (prefersReduced || (Math.abs(targetX - startX) < 2 && Math.abs(targetY - startY) < 2)) {
+        setPan({ x: Math.round(targetX), y: Math.round(targetY) });
+        return;
+      }
+      const duration = 160;
+      const startTime = performance.now();
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        setPan({
+          x: Math.round(startX + (targetX - startX) * eased),
+          y: Math.round(startY + (targetY - startY) * eased),
+        });
+        if (t < 1) {
+          focusAnimRef.current = window.requestAnimationFrame(tick);
+        } else {
+          focusAnimRef.current = null;
+        }
+      };
+      focusAnimRef.current = window.requestAnimationFrame(tick);
+    },
+    [cancelFocusAnimation]
+  );
+
   const focusPlacementOnMap = useCallback(
-    (placement: MapPlacement) => {
+    (placement: MapPlacement, animate = true) => {
       setSelectedPlacementId(placement.id);
       setTool('select');
       if (placement.layerId !== activeLayerId) {
         setActiveLayerId(placement.layerId);
       }
-      const rect = viewportRef.current?.getBoundingClientRect();
-      if (rect) {
-        const cx = placement.x + placement.width / 2;
-        const cy = placement.y + placement.height / 2;
-        setPan({
-          x: Math.round(rect.width / 2 - cx * zoom),
-          y: Math.round(rect.height / 2 - cy * zoom),
-        });
-      }
+      setExpandedLayerId(placement.layerId);
+      const targetLayer = map.layers.find((l) => l.id === placement.layerId);
+      const px =
+        previewParallax &&
+        typeof targetLayer?.parallaxX === 'number' &&
+        Number.isFinite(targetLayer.parallaxX)
+          ? Math.max(0, Math.min(3, targetLayer.parallaxX))
+          : 1;
+      const py =
+        previewParallax &&
+        typeof targetLayer?.parallaxY === 'number' &&
+        Number.isFinite(targetLayer.parallaxY)
+          ? Math.max(0, Math.min(3, targetLayer.parallaxY))
+          : 1;
+
+      window.requestAnimationFrame(() => {
+        const rect = viewportRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const cx = placement.x + (placement.width ?? gridSize) / 2;
+        const cy = placement.y + (placement.height ?? gridSize) / 2;
+        const focusWorldX = px > 0.05 ? boardWidth / 2 + (cx - boardWidth / 2) / px : cx;
+        const focusWorldY = py > 0.05 ? boardHeight / 2 + (cy - boardHeight / 2) / py : cy;
+        const curZoom = zoomRef.current;
+        const nextPanX = Math.round(rect.width / 2 - focusWorldX * curZoom);
+        const nextPanY = Math.round(rect.height / 2 - focusWorldY * curZoom);
+        if (animate) {
+          animatePanTo(nextPanX, nextPanY);
+        } else {
+          cancelFocusAnimation();
+          setPan({ x: nextPanX, y: nextPanY });
+        }
+      });
     },
-    [activeLayerId, zoom]
+    [activeLayerId, animatePanTo, boardHeight, boardWidth, cancelFocusAnimation, map.layers, previewParallax]
   );
 
   const handleZoomStep = useCallback(
@@ -719,6 +984,12 @@ export function MapGridCanvas({
       override: selectedPlacement.override
         ? {
             ...selectedPlacement.override,
+            childObjects: selectedPlacement.override.childObjects
+              ? normalizeChildObjects(selectedPlacement.override.childObjects)
+              : undefined,
+            components: selectedPlacement.override.components
+              ? normalizeComponents(selectedPlacement.override.components)
+              : undefined,
             characterConfig: selectedPlacement.override.characterConfig
               ? { ...selectedPlacement.override.characterConfig }
               : undefined,
@@ -730,6 +1001,9 @@ export function MapGridCanvas({
               : undefined,
             scripts: selectedPlacement.override.scripts
               ? normalizeObjectScripts(selectedPlacement.override.scripts)
+              : undefined,
+            localAttributes: selectedPlacement.override.localAttributes
+              ? normalizeLocalAttributes(selectedPlacement.override.localAttributes)
               : undefined,
             animations: selectedPlacement.override.animations
               ? normalizeObjectAnimations(
@@ -861,6 +1135,11 @@ export function MapGridCanvas({
           centerBoardInView();
           return;
         }
+        if (lower === 'f' && selectedPlacement) {
+          e.preventDefault();
+          focusPlacementOnMap(selectedPlacement, true);
+          return;
+        }
       }
 
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
@@ -947,6 +1226,17 @@ export function MapGridCanvas({
     [pan.x, pan.y, zoom]
   );
 
+  const clientToActiveLayerWorld = useCallback(
+    (clientX: number, clientY: number) => {
+      const pt = clientToWorld(clientX, clientY);
+      return {
+        x: pt.x - activeLayerShift.x,
+        y: pt.y - activeLayerShift.y,
+      };
+    },
+    [clientToWorld, activeLayerShift.x, activeLayerShift.y]
+  );
+
   const snapCoord = useCallback(
     (wx: number, wy: number, forceGrid = false) => {
       if (snapToGrid || forceGrid) {
@@ -987,7 +1277,9 @@ export function MapGridCanvas({
       const candidates = map.placements.filter((p) => {
         if (!visibleLayers.has(p.layerId)) return false;
         if (onlyActiveLayer && p.layerId !== activeLayerId) return false;
-        return wx >= p.x && wx <= p.x + p.width && wy >= p.y && wy <= p.y + p.height;
+        const pw = p.width ?? gridSize;
+        const ph = p.height ?? gridSize;
+        return wx >= p.x && wx <= p.x + pw && wy >= p.y && wy <= p.y + ph;
       });
 
       if (candidates.length === 0) return null;
@@ -1070,6 +1362,7 @@ export function MapGridCanvas({
   );
 
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    cancelFocusAnimation();
     if (showMapConfigPopover) setShowMapConfigPopover(false);
 
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1115,11 +1408,12 @@ export function MapGridCanvas({
 
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const worldPt = clientToWorld(e.clientX, e.clientY);
+    const rawWorldPt = clientToWorld(e.clientX, e.clientY);
+    const worldPt = clientToActiveLayerWorld(e.clientX, e.clientY);
 
     if (tool === 'pick-camera-center') {
-      const fx = Math.max(0, Math.min(boardWidth, Math.round(worldPt.x)));
-      const fy = Math.max(0, Math.min(boardHeight, Math.round(worldPt.y)));
+      const fx = Math.max(0, Math.min(boardWidth, Math.round(rawWorldPt.x)));
+      const fy = Math.max(0, Math.min(boardHeight, Math.round(rawWorldPt.y)));
       onUpdateMapData(map.id, {
         cameraMode: 'static',
         cameraFocusX: fx,
@@ -1140,8 +1434,7 @@ export function MapGridCanvas({
       const hit = findTopPlacementAt(worldPt.x, worldPt.y, true);
       if (hit) {
         onUpdateMapData(map.id, { mainActorPlacementId: hit.id });
-        setSelectedPlacementId(hit.id);
-        setTool('select');
+        focusPlacementOnMap(hit, true);
       }
       interactionRef.current = {
         mode: 'none',
@@ -1216,6 +1509,7 @@ export function MapGridCanvas({
       const hitResolved = resolvePlacementProps(hit, objectsById, universalAssets);
       if (hitLayer?.locked) {
         triggerLockedNotice(hitLayer.name);
+        focusPlacementOnMap(hit, true);
         interactionRef.current = {
           mode: 'none',
           startClientX: e.clientX,
@@ -1237,6 +1531,7 @@ export function MapGridCanvas({
         dragStartWorldY: worldPt.y,
         placementOrigX: hit.x,
         placementOrigY: hit.y,
+        dragActivated: false,
         didMutate: false,
       };
     } else {
@@ -1263,7 +1558,7 @@ export function MapGridCanvas({
       triggerLockedNotice(hitLayer.name);
       return;
     }
-    const worldPt = clientToWorld(e.clientX, e.clientY);
+    const worldPt = clientToActiveLayerWorld(e.clientX, e.clientY);
     viewportRef.current?.setPointerCapture(e.pointerId);
     interactionRef.current = {
       mode: 'resize-placement',
@@ -1320,7 +1615,7 @@ export function MapGridCanvas({
       return;
     }
 
-    const worldPt = clientToWorld(e.clientX, e.clientY);
+    const worldPt = clientToActiveLayerWorld(e.clientX, e.clientY);
     setHoverWorld(worldPt);
 
     const inter = interactionRef.current;
@@ -1377,6 +1672,14 @@ export function MapGridCanvas({
       inter.placementOrigX !== undefined &&
       inter.placementOrigY !== undefined
     ) {
+      if (!inter.dragActivated) {
+        const screenDist = Math.hypot(
+          e.clientX - inter.startClientX,
+          e.clientY - inter.startClientY
+        );
+        if (screenDist < 5) return;
+        inter.dragActivated = true;
+      }
       const dx = worldPt.x - inter.dragStartWorldX;
       const dy = worldPt.y - inter.dragStartWorldY;
       const rawX = inter.placementOrigX + dx;
@@ -1496,6 +1799,22 @@ export function MapGridCanvas({
     }
 
     const inter = interactionRef.current;
+    const movedScreenDist = Math.hypot(
+      e.clientX - inter.startClientX,
+      e.clientY - inter.startClientY
+    );
+    if (
+      inter.mode === 'drag-placement' &&
+      inter.dragPlacementId &&
+      !inter.didMutate &&
+      movedScreenDist < 5
+    ) {
+      const clickedPlacement = map.placements.find((p) => p.id === inter.dragPlacementId);
+      if (clickedPlacement) {
+        focusPlacementOnMap(clickedPlacement, true);
+      }
+    }
+
     if (
       (inter.mode === 'place' ||
         inter.mode === 'erase' ||
@@ -1541,8 +1860,8 @@ export function MapGridCanvas({
       ...p,
       x: Math.round(p.x * ratio),
       y: Math.round(p.y * ratio),
-      width: Math.round(p.width * ratio),
-      height: Math.round(p.height * ratio),
+      width: typeof p.width === 'number' ? Math.round(p.width * ratio) : undefined,
+      height: typeof p.height === 'number' ? Math.round(p.height * ratio) : undefined,
     }));
     onUpdateMapData(map.id, {
       gridSize: nextSize,
@@ -1554,12 +1873,15 @@ export function MapGridCanvas({
   const handleAddLayer = () => {
     const newLayer: MapLayer = {
       id: `layer-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      name: `Depth ${map.layers.length + 1}`,
+      name: `Layer ${map.layers.length + 1}`,
       visible: true,
       opacity: 1,
+      parallaxX: 1,
+      parallaxY: 1,
     };
     const nextLayers = [...map.layers, newLayer];
     setActiveLayerId(newLayer.id);
+    setExpandedLayerId(newLayer.id);
     onUpdateMapData(map.id, { layers: nextLayers });
     recordHistory(nextLayers, map.placements);
   };
@@ -1588,6 +1910,41 @@ export function MapGridCanvas({
     onUpdateMapData(map.id, { layers: nextLayers });
   };
 
+  const handleLayerParallaxChange = (
+    layerId: string,
+    axis: 'parallaxX' | 'parallaxY' | 'both',
+    value: number
+  ) => {
+    const clamped = Number.isFinite(value)
+      ? Math.max(0, Math.min(3, Math.round(value * 100) / 100))
+      : 1;
+    const nextLayers = map.layers.map((l) => {
+      if (l.id !== layerId) return l;
+      if (axis === 'both') return { ...l, parallaxX: clamped, parallaxY: clamped };
+      return { ...l, [axis]: clamped };
+    });
+    onUpdateMapData(map.id, { layers: nextLayers });
+  };
+
+  const handleMergeLayerDown = (layerId: string) => {
+    const idx = map.layers.findIndex((l) => l.id === layerId);
+    if (idx <= 0) return;
+    const targetLayer = map.layers[idx - 1];
+    const nextPlacements = map.placements.map((p) =>
+      p.layerId === layerId ? { ...p, layerId: targetLayer.id } : p
+    );
+    const nextLayers = map.layers.filter((l) => l.id !== layerId);
+    if (activeLayerId === layerId) {
+      setActiveLayerId(targetLayer.id);
+    }
+    setExpandedLayerId(targetLayer.id);
+    onUpdateMapData(map.id, {
+      layers: nextLayers,
+      placements: nextPlacements,
+    });
+    recordHistory(nextLayers, nextPlacements);
+  };
+
   const handleCommitLayerRename = (layerId: string) => {
     const trimmed = layerRenameValue.trim();
     setRenamingLayerId(null);
@@ -1608,6 +1965,7 @@ export function MapGridCanvas({
       nextPlacements.some((p) => p.id === map.mainActorPlacementId);
     if (activeLayerId === layerId && nextLayers[0]) {
       setActiveLayerId(nextLayers[0].id);
+      setExpandedLayerId(nextLayers[0].id);
     }
     if (selectedPlacement && selectedPlacement.layerId === layerId) {
       setSelectedPlacementId(null);
@@ -1652,6 +2010,12 @@ export function MapGridCanvas({
         override: p.override
           ? {
               ...p.override,
+              childObjects: p.override.childObjects
+                ? normalizeChildObjects(p.override.childObjects)
+                : undefined,
+              components: p.override.components
+                ? normalizeComponents(p.override.components)
+                : undefined,
               characterConfig: p.override.characterConfig
                 ? { ...p.override.characterConfig }
                 : undefined,
@@ -1664,6 +2028,9 @@ export function MapGridCanvas({
               scripts: p.override.scripts
                 ? normalizeObjectScripts(p.override.scripts)
                 : undefined,
+              localAttributes: p.override.localAttributes
+                ? normalizeLocalAttributes(p.override.localAttributes)
+                : undefined,
               animations: p.override.animations
                 ? normalizeObjectAnimations(
                     p.override.animations,
@@ -1675,6 +2042,7 @@ export function MapGridCanvas({
       }));
     const nextPlacements = [...map.placements, ...clonedPlacements];
     setActiveLayerId(clonedLayerId);
+    setExpandedLayerId(clonedLayerId);
     onUpdateMapData(map.id, { layers: nextLayers, placements: nextPlacements });
     recordHistory(nextLayers, nextPlacements);
   };
@@ -1709,8 +2077,8 @@ export function MapGridCanvas({
       triggerLockedNotice(layer.name);
       return;
     }
-    const clampedW = Math.max(8, Math.min(gridSize * 16, Math.round(width) || target.width));
-    const clampedH = Math.max(8, Math.min(gridSize * 16, Math.round(height) || target.height));
+    const clampedW = Math.max(8, Math.min(gridSize * 16, Math.round(width) || target.width || gridSize));
+    const clampedH = Math.max(8, Math.min(gridSize * 16, Math.round(height) || target.height || gridSize));
     const nextPlacements = map.placements.map((p) =>
       p.id === placementId ? { ...p, width: clampedW, height: clampedH } : p
     );
@@ -1732,113 +2100,18 @@ export function MapGridCanvas({
       ? snapCoord(hoverWorld.x, hoverWorld.y, tool === 'place' && activeIsBlock)
       : null;
 
-  const activeToolboxMeta = getObjectTypeMeta(toolboxTab);
+  const activeGlobalCreateType: ObjectAssetType =
+    globalTab === 'all' ? 'block' : globalTab;
+  const activeGlobalMeta = getObjectTypeMeta(activeGlobalCreateType);
   const activeObjectSprite = activeObject
     ? resolveObjectSprite(activeObject, universalAssets)
     : undefined;
 
   return (
     <div
-      className="h-screen w-full bg-[#090A0D] text-white flex flex-col relative select-none overflow-hidden"
+      className="h-screen w-full bg-[#0B0D12] text-[#E4E6F0] flex flex-col relative select-none overflow-hidden"
       aria-label={`Map canvas for ${map.name}`}
     >
-      <header className="h-12 px-3 sm:px-4 bg-[#141518] border-b border-[#26282E] flex items-center justify-between gap-2 shrink-0 z-30">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[3px] bg-[#1E2025] hover:bg-[#282B32] border border-[#34363C] text-xs font-medium text-[#E5E7EB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Back</span>
-          </button>
-
-          <div className="hidden md:flex items-center gap-1.5 text-xs truncate">
-            <span className="text-[#8B93A1] truncate">{projectName}</span>
-            <span className="text-[#4B5563]" aria-hidden="true">/</span>
-            <span className="font-medium text-white truncate">{map.name}</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setShowToolbox((v) => !v)}
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[3px] border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              showToolbox
-                ? 'bg-[#E5E7EB] text-[#141517] border-white'
-                : 'bg-[#1E2025] hover:bg-[#282B32] border-[#34363C] text-[#E5E7EB] hover:text-white'
-            }`}
-          >
-            <PanelLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Toolbox</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowMapConfigPopover((v) => !v)}
-            aria-label="Map configuration"
-            title="Map Configuration (Grid, Background, Camera Mode & Zoom)"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[3px] border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              showMapConfigPopover
-                ? 'bg-[#2C2F37] border-[#9CA3AF] text-white'
-                : 'bg-[#1E2025] hover:bg-[#282B32] border-[#34363C] text-[#E5E7EB] hover:text-white'
-            }`}
-          >
-            <span
-              style={{ backgroundColor: bgColor }}
-              className="w-3 h-3 rounded-[2px] border border-white/40 shrink-0"
-            />
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Map Config</span>
-            <span className="font-mono tabular-nums text-[11px] text-[#9CA3AF]">
-              {(typeof map.cameraZoom === 'number' && Number.isFinite(map.cameraZoom) ? map.cameraZoom : 1.0).toFixed(2)}×
-            </span>
-          </button>
-
-          {onOpenVariables && (
-            <button
-              type="button"
-              onClick={onOpenVariables}
-              title="Variables & Tables"
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[3px] bg-[#1E2025] hover:bg-[#282B32] border border-[#34363C] text-xs font-medium text-[#E5E7EB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Database className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Variables</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenAssets}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[3px] bg-[#1E2025] hover:bg-[#282B32] border border-[#34363C] text-xs font-medium text-[#E5E7EB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Assets</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenProjectSettings}
-            aria-label="Project Settings"
-            title="Settings"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-[3px] bg-[#1E2025] hover:bg-[#282B32] border border-[#34363C] text-[#E5E7EB] hover:text-white transition-colors shrink-0 cursor-pointer"
-          >
-            <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onRunMap}
-            title="Run this map"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[3px] bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Run</span>
-          </button>
-        </div>
-      </header>
-
       {/* Unified Map Configuration Popover (Grid, Background Color, Camera Mode, Camera Zoom) */}
       {showMapConfigPopover && (() => {
         const currentCamZoom =
@@ -1866,35 +2139,38 @@ export function MapGridCanvas({
         ];
 
         return (
-          <div className="absolute top-14 right-4 sm:right-16 z-40 w-80 max-h-[82vh] overflow-y-auto bg-[#1B1C20] border border-[#34363C] rounded-[4px] p-3.5 space-y-3.5 shadow-2xl">
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-16 right-20 z-40 w-80 sm:w-84 max-h-[82vh] overflow-y-auto bg-[#1E222E] ring-1 ring-white/12 rounded-[26px] p-4 space-y-3 shadow-2xl"
+          >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#9CA3AF]" aria-hidden="true" />
+              <span className="font-display text-sm font-semibold text-[#E4E6F0] flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#A8C7FA]" aria-hidden="true" />
                 <span>Map Configuration</span>
               </span>
               <button
                 type="button"
                 onClick={() => setShowMapConfigPopover(false)}
                 aria-label="Close map configuration"
-                className="p-0.5 text-[#9CA3AF] hover:text-white cursor-pointer"
+                className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#2F374B] cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Map Grid Setup */}
-            <div className="space-y-2.5 pt-2 border-t border-[#2A2C33]">
+            <div className="space-y-2.5 p-3 rounded-2xl bg-[#151822] ring-1 ring-white/6">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-[#D1D5DB] flex items-center gap-1.5">
-                  <Grid3X3 className="w-3 h-3 text-[#9CA3AF]" aria-hidden="true" />
+                <span className="text-[11px] font-semibold text-[#E4E6F0] flex items-center gap-1.5">
+                  <Grid3X3 className="w-3.5 h-3.5 text-[#A8C7FA]" aria-hidden="true" />
                   <span>Map Grid</span>
                 </span>
-                <span className="text-[10px] font-mono tabular-nums text-[#8B93A1]">
+                <span className="text-[10px] font-mono tabular-nums text-[#9CA4BA]">
                   {gridCols}×{gridRows} · {gridSize}px
                 </span>
               </div>
 
-              <form onSubmit={handleApplyGridInputs} className="space-y-1.5">
+              <form onSubmit={handleApplyGridInputs} className="space-y-2">
                 <div className="flex items-center gap-1.5">
                   <input
                     type="number"
@@ -1903,9 +2179,9 @@ export function MapGridCanvas({
                     value={colsInput}
                     onChange={(e) => setColsInput(e.target.value)}
                     aria-label="Grid columns"
-                    className="w-full h-7 px-2 bg-[#101114] border border-[#2E3036] rounded-[3px] text-xs font-mono tabular-nums text-white text-center focus:outline-none focus:border-[#9CA3AF]"
+                    className="w-full h-8 px-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono tabular-nums text-[#E4E6F0] text-center focus:outline-none focus:border-[#A8C7FA]"
                   />
-                  <span className="text-xs text-[#8B93A1]" aria-hidden="true">×</span>
+                  <span className="text-xs text-[#7E869B]" aria-hidden="true">×</span>
                   <input
                     type="number"
                     min={1}
@@ -1913,11 +2189,11 @@ export function MapGridCanvas({
                     value={rowsInput}
                     onChange={(e) => setRowsInput(e.target.value)}
                     aria-label="Grid rows"
-                    className="w-full h-7 px-2 bg-[#101114] border border-[#2E3036] rounded-[3px] text-xs font-mono tabular-nums text-white text-center focus:outline-none focus:border-[#9CA3AF]"
+                    className="w-full h-8 px-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono tabular-nums text-[#E4E6F0] text-center focus:outline-none focus:border-[#A8C7FA]"
                   />
                   <button
                     type="submit"
-                    className="h-7 px-2.5 bg-[#E5E7EB] hover:bg-white text-[#141517] text-[11px] font-semibold rounded-[3px] shrink-0 cursor-pointer"
+                    className="m3-motion m3-press h-8 px-3.5 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-[11px] font-semibold rounded-full shrink-0 cursor-pointer"
                   >
                     Apply
                   </button>
@@ -1931,10 +2207,10 @@ export function MapGridCanvas({
                         key={`${preset.cols}x${preset.rows}`}
                         type="button"
                         onClick={() => applyGridDimensions(preset.cols, preset.rows)}
-                        className={`py-1 text-[10px] font-mono tabular-nums rounded-[2px] border cursor-pointer ${
+                        className={`m3-motion py-1 text-[10px] font-mono tabular-nums rounded-full cursor-pointer ${
                           active
-                            ? 'bg-[#34373E] text-white border-[#9CA3AF]'
-                            : 'bg-[#141517] text-[#9CA3AF] border-[#2E3036] hover:text-white'
+                            ? 'bg-[#244075] text-[#D6E3FF] font-semibold'
+                            : 'bg-[#262B3A]/70 text-[#9CA4BA] hover:text-white'
                         }`}
                       >
                         {preset.cols}×{preset.rows}
@@ -1950,10 +2226,10 @@ export function MapGridCanvas({
                     key={sz}
                     type="button"
                     onClick={() => handleCellSizeChange(sz)}
-                    className={`py-1 text-[10px] font-mono tabular-nums rounded-[2px] border cursor-pointer ${
+                    className={`m3-motion py-1 text-[10px] font-mono tabular-nums rounded-full cursor-pointer ${
                       gridSize === sz
-                        ? 'bg-[#E5E7EB] text-[#141517] border-white font-semibold'
-                        : 'bg-[#141517] text-[#D1D5DB] border-[#2E3036] hover:border-[#4B5563]'
+                        ? 'bg-[#A8C7FA] text-[#062E6F] font-semibold'
+                        : 'bg-[#262B3A]/70 text-[#DAE2F9] hover:bg-[#303749]'
                     }`}
                   >
                     {sz}px
@@ -1961,37 +2237,63 @@ export function MapGridCanvas({
                 ))}
               </div>
 
-              <div className="flex items-center justify-between gap-3 pt-0.5">
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#D1D5DB] cursor-pointer">
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#DAE2F9] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={showGrid}
                     onChange={(e) => setShowGrid(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-[#E5E7EB] cursor-pointer"
+                    className="w-3.5 h-3.5 accent-[#A8C7FA] cursor-pointer"
                   />
                   <span>Show Grid</span>
                 </label>
 
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#D1D5DB] cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#DAE2F9] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={showColliders}
                     onChange={(e) => setShowColliders(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-[#38BDF8] cursor-pointer"
+                    className="w-3.5 h-3.5 accent-[#A8C7FA] cursor-pointer"
                   />
                   <span>Show All Colliders</span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-0.5">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#DAE2F9] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(map.resetOnExit)}
+                    onChange={(e) =>
+                      onUpdateMapData(map.id, { resetOnExit: e.target.checked })
+                    }
+                    className="w-3.5 h-3.5 accent-[#A8C7FA] cursor-pointer"
+                  />
+                  <span>Reset on Exit</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#DAE2F9] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(map.mirrorMode)}
+                    onChange={(e) =>
+                      onUpdateMapData(map.id, { mirrorMode: e.target.checked })
+                    }
+                    className="w-3.5 h-3.5 accent-[#A8C7FA] cursor-pointer"
+                  />
+                  <span>Mirror Mode</span>
                 </label>
               </div>
             </div>
 
             {/* Map Background Color */}
-            <div className="space-y-2 pt-2.5 border-t border-[#2A2C33]">
+            <div className="space-y-2 p-3 rounded-2xl bg-[#151822] ring-1 ring-white/6">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-[#D1D5DB] flex items-center gap-1.5">
-                  <Palette className="w-3 h-3 text-[#9CA3AF]" aria-hidden="true" />
+                <span className="text-[11px] font-semibold text-[#E4E6F0] flex items-center gap-1.5">
+                  <Palette className="w-3.5 h-3.5 text-[#DFB8F5]" aria-hidden="true" />
                   <span>Background Color</span>
                 </span>
-                <span className="text-[10px] font-mono text-[#8B93A1]">{bgColor}</span>
+                <span className="text-[10px] font-mono text-[#9CA4BA]">{bgColor}</span>
               </div>
               <div className="grid grid-cols-6 gap-1.5">
                 {BG_PRESETS.map((swatch) => {
@@ -2003,8 +2305,10 @@ export function MapGridCanvas({
                       onClick={() => onUpdateMapData(map.id, { backgroundColor: swatch })}
                       aria-label={`Set background ${swatch}`}
                       style={{ backgroundColor: swatch }}
-                      className={`h-5 rounded-[2px] border cursor-pointer ${
-                        active ? 'border-white ring-1 ring-white' : 'border-[#4B5563]'
+                      className={`h-6 rounded-xl cursor-pointer transition-transform ${
+                        active
+                          ? 'ring-2 ring-[#A8C7FA] ring-offset-2 ring-offset-[#151822] scale-105'
+                          : 'ring-1 ring-white/20 hover:scale-105'
                       }`}
                     />
                   );
@@ -2018,7 +2322,7 @@ export function MapGridCanvas({
                     onUpdateMapData(map.id, { backgroundColor: e.target.value.toUpperCase() })
                   }
                   aria-label="Custom background color"
-                  className="w-7 h-7 bg-transparent border border-[#383B42] rounded-[3px] cursor-pointer shrink-0"
+                  className="w-8 h-8 bg-transparent border border-white/15 rounded-xl cursor-pointer shrink-0"
                 />
                 <input
                   type="text"
@@ -2031,12 +2335,12 @@ export function MapGridCanvas({
                   onBlur={() => setBgHexInput(bgColor)}
                   maxLength={7}
                   aria-label="Background hex color"
-                  className="flex-1 min-w-0 h-7 px-2 bg-[#101114] border border-[#2E3036] rounded-[3px] font-mono text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
+                  className="flex-1 min-w-0 h-8 px-2.5 bg-[#11131A] border border-white/10 rounded-xl font-mono text-xs text-[#E4E6F0] focus:outline-none focus:border-[#A8C7FA]"
                 />
                 <button
                   type="button"
                   onClick={() => onUpdateMapData(map.id, { backgroundColor: '#0A0B0D' })}
-                  className="h-7 px-2 text-[10px] text-[#D1D5DB] hover:text-white bg-[#25272D] border border-[#34363C] rounded-[3px] cursor-pointer"
+                  className="m3-motion m3-press h-8 px-3 text-[11px] font-medium text-[#DAE2F9] hover:text-white bg-[#262B3A] hover:bg-[#303749] rounded-full cursor-pointer"
                 >
                   Reset
                 </button>
@@ -2044,9 +2348,9 @@ export function MapGridCanvas({
             </div>
 
             {/* Camera Mode */}
-            <div className="space-y-2 pt-2.5 border-t border-[#2A2C33]">
-              <span className="block text-[11px] font-medium text-[#D1D5DB]">Camera Mode</span>
-              <div className="grid grid-cols-3 gap-1 bg-[#101114] border border-[#2A2C34] rounded-[3px] p-0.5">
+            <div className="space-y-2 p-3 rounded-2xl bg-[#151822] ring-1 ring-white/6">
+              <span className="block text-[11px] font-semibold text-[#E4E6F0]">Camera Mode</span>
+              <div className="grid grid-cols-3 gap-1 bg-[#11131A] ring-1 ring-white/8 rounded-full p-0.5">
                 {(
                   [
                     { id: 'follow-main', label: 'Main Actor', icon: Crosshair },
@@ -2061,10 +2365,10 @@ export function MapGridCanvas({
                       key={opt.id}
                       type="button"
                       onClick={() => onUpdateMapData(map.id, { cameraMode: opt.id })}
-                      className={`flex items-center justify-center gap-1 py-1.5 px-1 text-[10px] font-medium rounded-[2px] transition-colors cursor-pointer ${
+                      className={`m3-motion flex items-center justify-center gap-1 py-1.5 px-1.5 text-[10px] font-semibold rounded-full cursor-pointer ${
                         active
-                          ? 'bg-[#313642] text-white'
-                          : 'text-[#9CA3AF] hover:text-white'
+                          ? 'bg-[#244075] text-[#D6E3FF]'
+                          : 'text-[#9CA4BA] hover:text-white'
                       }`}
                     >
                       <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -2075,20 +2379,20 @@ export function MapGridCanvas({
               </div>
 
               {currentCamMode === 'follow-main' && (
-                <div className="p-2 bg-[#121318] border border-[#282B33] rounded-[3px] space-y-2">
+                <div className="p-2.5 bg-[#1B1F2A] rounded-xl space-y-2">
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="text-[#9CA3AF]">Main Actor:</span>
+                    <span className="text-[#9CA4BA]">Main Actor:</span>
                     {mainActorResolved ? (
                       <span className="inline-flex items-center gap-1.5 min-w-0">
-                        <span className="px-1.5 py-[1px] rounded-[2px] bg-[#2A2D36] border border-[#3B3F4C] text-[#D1D5DB] text-[9px] font-semibold tracking-wider uppercase leading-tight shrink-0">
+                        <span className="px-2 py-0.5 rounded-full bg-[#244075] text-[#D6E3FF] text-[9px] font-semibold tracking-wider uppercase leading-tight shrink-0">
                           MAIN
                         </span>
-                        <span className="text-[#E5E7EB] font-medium truncate">
+                        <span className="text-[#E4E6F0] font-medium truncate">
                           {mainActorResolved.name}
                         </span>
                       </span>
                     ) : (
-                      <span className="text-[#8B93A1]">None (fallback Player)</span>
+                      <span className="text-[#9CA4BA]">None (fallback Player)</span>
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -2098,16 +2402,16 @@ export function MapGridCanvas({
                         setShowMapConfigPopover(false);
                         setTool('anchor-main-actor');
                       }}
-                      className="flex-1 h-7 px-2 bg-[#2B2D36] hover:bg-[#353844] border border-[#3F4350] rounded-[3px] text-[11px] font-medium text-white inline-flex items-center justify-center gap-1 cursor-pointer"
+                      className="m3-motion m3-press flex-1 h-7 px-3 bg-[#262B3A] hover:bg-[#303749] rounded-full text-[11px] font-medium text-[#DAE2F9] hover:text-white inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <Crosshair className="w-3 h-3 text-[#9CA3AF]" aria-hidden="true" />
+                      <Crosshair className="w-3 h-3 text-[#A8C7FA]" aria-hidden="true" />
                       <span>{mainActorResolved ? 'Move Anchor' : 'Anchor to Object'}</span>
                     </button>
                     {mainActorResolved && (
                       <button
                         type="button"
                         onClick={() => onUpdateMapData(map.id, { mainActorPlacementId: null })}
-                        className="h-7 px-2 bg-[#2B1D1F] hover:bg-[#3A2224] border border-[#7F1D1D] rounded-[3px] text-[10px] text-[#FCA5A5] cursor-pointer"
+                        className="m3-motion m3-press h-7 px-2.5 bg-[#5C1E24] hover:bg-[#70262D] rounded-full text-[10px] font-medium text-[#FFDAD6] cursor-pointer"
                       >
                         Unlink
                       </button>
@@ -2117,9 +2421,9 @@ export function MapGridCanvas({
               )}
 
               {currentCamMode === 'static' && (
-                <div className="p-2 bg-[#121318] border border-[#282B33] rounded-[3px] space-y-2">
+                <div className="p-2.5 bg-[#1B1F2A] rounded-xl space-y-2">
                   <div className="grid grid-cols-2 gap-1.5">
-                    <label className="flex items-center gap-1 text-[11px] text-[#9CA3AF]">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#9CA4BA]">
                       <span>X:</span>
                       <input
                         type="number"
@@ -2131,10 +2435,10 @@ export function MapGridCanvas({
                             cameraFocusX: Math.max(0, Math.min(boardWidth, Number(e.target.value) || 0)),
                           })
                         }
-                        className="w-full h-7 px-1.5 bg-[#181A20] border border-[#32343A] rounded-[2px] text-xs font-mono text-white"
+                        className="w-full h-7 px-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono text-[#E4E6F0]"
                       />
                     </label>
-                    <label className="flex items-center gap-1 text-[11px] text-[#9CA3AF]">
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#9CA4BA]">
                       <span>Y:</span>
                       <input
                         type="number"
@@ -2146,7 +2450,7 @@ export function MapGridCanvas({
                             cameraFocusY: Math.max(0, Math.min(boardHeight, Number(e.target.value) || 0)),
                           })
                         }
-                        className="w-full h-7 px-1.5 bg-[#181A20] border border-[#32343A] rounded-[2px] text-xs font-mono text-white"
+                        className="w-full h-7 px-2 bg-[#11131A] border border-white/10 rounded-xl text-xs font-mono text-[#E4E6F0]"
                       />
                     </label>
                   </div>
@@ -2157,9 +2461,9 @@ export function MapGridCanvas({
                         setShowMapConfigPopover(false);
                         setTool('pick-camera-center');
                       }}
-                      className="flex-1 h-7 px-2 bg-[#2B2D36] hover:bg-[#353844] border border-[#3F4350] rounded-[3px] text-[11px] font-medium text-white inline-flex items-center justify-center gap-1 cursor-pointer"
+                      className="m3-motion m3-press flex-1 h-7 px-3 bg-[#262B3A] hover:bg-[#303749] rounded-full text-[11px] font-medium text-[#DAE2F9] hover:text-white inline-flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <Crosshair className="w-3 h-3 text-[#93C5FD]" aria-hidden="true" />
+                      <Crosshair className="w-3 h-3 text-[#A8C7FA]" aria-hidden="true" />
                       <span>Pick Point on Map</span>
                     </button>
                     <button
@@ -2170,7 +2474,7 @@ export function MapGridCanvas({
                           cameraFocusY: Math.round(boardHeight / 2),
                         })
                       }
-                      className="h-7 px-2 bg-[#25272D] hover:bg-[#31343D] border border-[#34363C] rounded-[3px] text-[10px] text-[#D1D5DB] cursor-pointer"
+                      className="m3-motion m3-press h-7 px-3 bg-[#262B3A] hover:bg-[#303749] rounded-full text-[10px] font-medium text-[#DAE2F9] cursor-pointer"
                     >
                       Center
                     </button>
@@ -2179,25 +2483,25 @@ export function MapGridCanvas({
               )}
 
               {currentCamMode === 'drag' && (
-                <p className="text-[10px] text-[#8B93A1] leading-tight p-2 bg-[#121318] border border-[#282B33] rounded-[3px]">
-                  Players can slide / drag across the screen to pan the camera around the map.
+                <p className="text-[11px] text-[#9CA4BA] leading-relaxed p-2.5 bg-[#1B1F2A] rounded-xl">
+                  Players can slide or drag across the screen to pan the camera around the map.
                 </p>
               )}
             </div>
 
             {/* Camera Zoom */}
-            <div className="space-y-2 pt-2.5 border-t border-[#2A2C33]">
+            <div className="space-y-2 p-3 rounded-2xl bg-[#151822] ring-1 ring-white/6">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-[#D1D5DB] flex items-center gap-1.5">
-                  <Camera className="w-3 h-3 text-[#9CA3AF]" aria-hidden="true" />
+                <span className="text-[11px] font-semibold text-[#E4E6F0] flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5 text-[#A8C7FA]" aria-hidden="true" />
                   <span>Camera Zoom</span>
                 </span>
-                <span className="text-xs font-mono font-semibold text-[#86EFAC] bg-[#162319] border border-[#166534] px-1.5 py-0.5 rounded-[2px]">
+                <span className="text-xs font-mono font-semibold text-[#A6F0C6]">
                   {currentCamZoom.toFixed(2)}×
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] text-[#9CA3AF] font-mono">0.25×</span>
+                <span className="text-[10px] text-[#9CA4BA] font-mono">0.25×</span>
                 <input
                   type="range"
                   min="0.25"
@@ -2210,9 +2514,9 @@ export function MapGridCanvas({
                     })
                   }
                   aria-label="Map camera zoom slider"
-                  className="flex-1 accent-[#E5E7EB] cursor-pointer h-1.5 bg-[#252830] rounded-lg"
+                  className="m3-slider flex-1"
                 />
-                <span className="text-[10px] text-[#9CA3AF] font-mono">8.0×</span>
+                <span className="text-[10px] text-[#9CA4BA] font-mono">8.0×</span>
               </div>
               <div className="grid grid-cols-5 gap-1">
                 {presets.map((p) => (
@@ -2220,635 +2524,34 @@ export function MapGridCanvas({
                     key={p.value}
                     type="button"
                     onClick={() => onUpdateMapData(map.id, { cameraZoom: p.value })}
-                    className={`py-1 text-[10px] font-mono rounded-[2px] border cursor-pointer ${
+                    className={`m3-motion py-1 text-[10px] font-mono rounded-full cursor-pointer ${
                       Math.abs(currentCamZoom - p.value) < 0.04
-                        ? 'bg-[#34373E] text-white border-[#9CA3AF]'
-                        : 'bg-[#141517] text-[#9CA3AF] border-[#2E3036] hover:text-white'
+                        ? 'bg-[#244075] text-[#D6E3FF] font-semibold'
+                        : 'bg-[#262B3A]/70 text-[#9CA4BA] hover:text-white'
                     }`}
                   >
                     {p.label}
                   </button>
                 ))}
               </div>
+              <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer select-none">
+                <span className="text-[11px] text-[#DAE2F9]">Constrained Camera</span>
+                <input
+                  type="checkbox"
+                  checked={map.cameraConstrained !== false}
+                  onChange={(e) =>
+                    onUpdateMapData(map.id, { cameraConstrained: e.target.checked })
+                  }
+                  className="w-3.5 h-3.5 accent-[#A8C7FA] cursor-pointer"
+                />
+              </label>
             </div>
           </div>
         );
       })()}
 
-      <div className="flex-1 flex min-h-0 relative overflow-hidden">
-        {/* Left Toolbox Panel */}
-        {showToolbox && (
-          <aside
-            className="absolute inset-y-0 left-0 z-30 lg:static lg:z-20 w-64 sm:w-72 bg-[#141518] border-r border-[#26282E] flex flex-col shrink-0 shadow-2xl lg:shadow-none"
-            aria-label="Map Toolbox"
-          >
-            <div className="px-2 pt-2 pb-1.5 bg-[#18191D] border-b border-[#26282E] flex items-center gap-1.5">
-              <div
-                className="grid grid-cols-3 flex-1 border border-[#2E3036] rounded-[3px] bg-[#101114] p-0.5"
-                role="tablist"
-                aria-label="Toolbox sections"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={toolboxScope === 'global'}
-                  onClick={() => setToolboxScope('global')}
-                  className={`py-1 text-[11px] font-semibold rounded-[2px] transition-colors cursor-pointer ${
-                    toolboxScope === 'global'
-                      ? 'bg-[#2E3138] text-white'
-                      : 'text-[#8B93A1] hover:text-white'
-                  }`}
-                >
-                  Global
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={toolboxScope === 'map'}
-                  onClick={() => setToolboxScope('map')}
-                  className={`py-1 text-[11px] font-semibold rounded-[2px] transition-colors cursor-pointer truncate px-1 ${
-                    toolboxScope === 'map'
-                      ? 'bg-[#2E3138] text-white'
-                      : 'text-[#8B93A1] hover:text-white'
-                  }`}
-                >
-                  In Layer ({inLayerBaseItems.length})
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={toolboxScope === 'depth'}
-                  onClick={() => setToolboxScope('depth')}
-                  className={`py-1 text-[11px] font-semibold rounded-[2px] transition-colors cursor-pointer truncate px-1 ${
-                    toolboxScope === 'depth'
-                      ? 'bg-[#2E3138] text-white'
-                      : 'text-[#8B93A1] hover:text-white'
-                  }`}
-                >
-                  Depth ({map.layers.length})
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowToolbox(false)}
-                aria-label="Close toolbox"
-                className="lg:hidden w-7 h-7 flex items-center justify-center rounded-[3px] text-[#9CA3AF] hover:text-white hover:bg-[#2A2D34] shrink-0 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Compact Main Actor Anchor Bar */}
-            <div className="px-2.5 py-1.5 bg-[#15171D] border-b border-[#24262E] flex items-center gap-1.5">
-              <span className="px-1 py-[1px] rounded-[2px] bg-[#252831] border border-[#343844] text-[#9CA3AF] text-[8px] font-semibold tracking-wider uppercase leading-none shrink-0">
-                MAIN
-              </span>
-              {mainActorPlacement && mainActorResolved ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => focusPlacementOnMap(mainActorPlacement)}
-                    className="flex-1 min-w-0 text-[11px] text-[#E5E7EB] hover:text-white truncate text-left cursor-pointer"
-                    title="Focus Main Actor on map"
-                  >
-                    {mainActorResolved.name}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTool((prev) =>
-                        prev === 'anchor-main-actor' ? 'select' : 'anchor-main-actor'
-                      )
-                    }
-                    className={`h-6 px-1.5 rounded-[2px] text-[10px] font-medium border cursor-pointer shrink-0 ${
-                      tool === 'anchor-main-actor'
-                        ? 'bg-[#E5E7EB] text-[#141517] border-white'
-                        : 'bg-[#20232B] text-[#D1D5DB] border-[#323642] hover:text-white'
-                    }`}
-                  >
-                    Move
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateMapData(map.id, { mainActorPlacementId: null })}
-                    title="Remove Main Actor anchor"
-                    aria-label="Remove Main Actor anchor"
-                    className="w-6 h-6 flex items-center justify-center rounded-[2px] text-[#8B93A1] hover:text-[#FCA5A5] cursor-pointer shrink-0"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTool((prev) =>
-                      prev === 'anchor-main-actor' ? 'select' : 'anchor-main-actor'
-                    )
-                  }
-                  className={`flex-1 h-6 px-2 rounded-[2px] text-[10px] font-medium border flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                    tool === 'anchor-main-actor'
-                      ? 'bg-[#E5E7EB] text-[#141517] border-white font-semibold'
-                      : 'bg-[#1D2028] hover:bg-[#252834] text-[#D1D5DB] border-[#2E323D]'
-                  }`}
-                >
-                  <Crosshair className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">
-                    {tool === 'anchor-main-actor' ? 'Click any object...' : 'Anchor Main Actor'}
-                  </span>
-                </button>
-              )}
-            </div>
-
-            {toolboxScope === 'global' ? (
-              <>
-                <div className="grid grid-cols-4 border-b border-[#26282E] bg-[#18191D]">
-                  {OBJECT_TYPE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setToolboxTab(opt.id)}
-                      className={`py-2 px-1 text-[11px] font-semibold border-b-2 transition-colors truncate cursor-pointer ${
-                        toolboxTab === opt.id
-                          ? 'border-[#E5E7EB] text-white bg-[#1F2127]'
-                          : 'border-transparent text-[#8B93A1] hover:text-white'
-                      }`}
-                    >
-                      {opt.pluralLabel}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="p-2.5 border-b border-[#24262C] space-y-2">
-                  <div className="relative">
-                    <Search
-                      className="w-3.5 h-3.5 text-[#8B93A1] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      value={toolboxSearch}
-                      onChange={(e) => setToolboxSearch(e.target.value)}
-                      placeholder={`Filter global ${activeToolboxMeta.pluralLabel.toLowerCase()}...`}
-                      className="w-full h-7 pl-8 pr-2 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#9CA3AF]"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setObjectModalState({
-                        open: true,
-                        initialType: toolboxTab,
-                        editingObject: null,
-                      })
-                    }
-                    className="w-full h-8 inline-flex items-center justify-center gap-1.5 bg-[#E5E7EB] hover:bg-white text-[#141517] text-xs font-semibold rounded-[3px] transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>New {activeToolboxMeta.label}</span>
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-2.5">
-                  {toolboxObjects.length === 0 ? (
-                    <div className="p-4 border border-[#26282E] bg-[#181A1F] rounded-[4px] text-center space-y-2 mt-2">
-                      <p className="text-xs font-medium text-white">
-                        No global {activeToolboxMeta.pluralLabel.toLowerCase()} yet
-                      </p>
-                      <p className="text-[11px] text-[#8B93A1] leading-relaxed">
-                        Create one above with Import, Use Existing, or Draw to place it on maps.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      {toolboxObjects.map((obj) => {
-                        const sprite = resolveObjectSprite(obj, universalAssets);
-                        const isSelected = selectedObjectId === obj.id && tool === 'place';
-                        return (
-                          <div
-                            key={obj.id}
-                            className={`rounded-[4px] border overflow-hidden flex flex-col justify-between transition-colors ${
-                              isSelected
-                                ? 'bg-[#262932] border-white'
-                                : 'bg-[#1A1C21] border-[#2C2F37] hover:border-[#4B5563]'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedObjectId(obj.id);
-                                setSelectedPlacementId(null);
-                                setTool('place');
-                              }}
-                              className="w-full text-left cursor-pointer"
-                            >
-                              <div className="relative aspect-square w-full bg-[#121316] border-b border-[#252830] flex items-center justify-center p-2">
-                                {sprite ? (
-                                  <img
-                                    src={sprite.dataUrl}
-                                    alt={obj.name}
-                                    referrerPolicy="no-referrer"
-                                    className={`w-full h-full object-contain ${
-                                      textureFilter === 'nearest'
-                                        ? '[image-rendering:pixelated]'
-                                        : ''
-                                    }`}
-                                  />
-                                ) : (
-                                  <ObjectTypeGlyph
-                                    type={obj.objectType}
-                                    className="w-7 h-7 text-[#6B7280]"
-                                  />
-                                )}
-                              </div>
-                              <div className="px-2 pt-1.5 pb-1 space-y-0.5">
-                                <div className="text-[11px] font-medium text-white truncate">
-                                  {obj.name}
-                                </div>
-                                {obj.objectType === 'character' && (
-                                  <div className="text-[10px] text-[#8B93A1] truncate">
-                                    {formatCharacterSummary(obj.characterConfig)}
-                                  </div>
-                                )}
-                              </div>
-                            </button>
-
-                            <div className="px-1.5 py-1 border-t border-[#252830] bg-[#15171C] flex items-center justify-between gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setObjectModalState({
-                                    open: true,
-                                    initialType: obj.objectType ?? toolboxTab,
-                                    editingObject: obj,
-                                  });
-                                }}
-                                aria-label={`Edit ${obj.name}`}
-                                title="Edit global object"
-                                className="flex-1 h-6 inline-flex items-center justify-center gap-1 rounded-[2px] text-[10px] font-medium text-[#D1D5DB] hover:text-white hover:bg-[#262932] transition-colors cursor-pointer"
-                              >
-                                <Pencil className="w-3 h-3" aria-hidden="true" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteGlobalObject(obj.id);
-                                }}
-                                aria-label={`Delete ${obj.name}`}
-                                title="Delete global object"
-                                className="w-6 h-6 inline-flex items-center justify-center rounded-[2px] text-[#8B93A1] hover:text-[#FCA5A5] hover:bg-[#2B1D1F] transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : toolboxScope === 'map' ? (
-              <>
-                <div className="p-2.5 border-b border-[#24262C] space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-medium text-[#8B93A1] shrink-0">
-                      Layer
-                    </span>
-                    <select
-                      value={activeLayer?.id ?? activeLayerId}
-                      onChange={(e) => selectActiveLayer(e.target.value)}
-                      aria-label="Filter In Layer by active layer"
-                      className="flex-1 min-w-0 h-7 px-2 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs text-white focus:outline-none focus:border-[#9CA3AF]"
-                    >
-                      {[...map.layers].reverse().map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="relative">
-                    <Search
-                      className="w-3.5 h-3.5 text-[#8B93A1] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      value={toolboxSearch}
-                      onChange={(e) => setToolboxSearch(e.target.value)}
-                      placeholder={`Filter in ${activeLayer?.name ?? 'layer'}...`}
-                      className="w-full h-7 pl-8 pr-2 bg-[#0F1013] border border-[#2E3036] rounded-[3px] text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#9CA3AF]"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setMapFilterType('all')}
-                      className={`px-2 py-1 text-[10px] font-medium rounded-[2px] border whitespace-nowrap cursor-pointer ${
-                        mapFilterType === 'all'
-                          ? 'bg-[#2E3138] border-[#4B5563] text-white'
-                          : 'bg-[#101114] border-[#26282E] text-[#8B93A1] hover:text-white'
-                      }`}
-                    >
-                      All
-                    </button>
-                    {OBJECT_TYPE_OPTIONS.filter((opt) => opt.id !== 'block').map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setMapFilterType(opt.id)}
-                        className={`px-2 py-1 text-[10px] font-medium rounded-[2px] border whitespace-nowrap cursor-pointer ${
-                          mapFilterType === opt.id
-                            ? 'bg-[#2E3138] border-[#4B5563] text-white'
-                            : 'bg-[#101114] border-[#26282E] text-[#8B93A1] hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-                  {mapToolboxItems.length === 0 ? (
-                    <div className="p-4 border border-[#26282E] bg-[#181A1F] rounded-[4px] text-center space-y-2 mt-2">
-                      <p className="text-xs font-medium text-white">
-                        No objects in {activeLayer?.name ?? 'this layer'}
-                      </p>
-                      <p className="text-[11px] text-[#8B93A1] leading-relaxed">
-                        Place characters, decorations, or props on this layer to inspect them here.
-                      </p>
-                    </div>
-                  ) : (
-                    mapToolboxItems.map(({ placement, resolved, layerName }) => {
-                      const isSelected = selectedPlacementId === placement.id;
-                      const originText = !resolved.hasGlobal
-                        ? 'Local'
-                        : resolved.isOverridden
-                        ? 'Modified'
-                        : 'Global';
-                      return (
-                        <div
-                          key={placement.id}
-                          className={`rounded-[4px] border p-2 flex items-center justify-between gap-2 transition-colors ${
-                            isSelected
-                              ? 'bg-[#262932] border-white'
-                              : 'bg-[#1A1C21] border-[#2C2F37] hover:border-[#4B5563]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => focusPlacementOnMap(placement)}
-                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-                          >
-                            <div className="w-9 h-9 rounded-[3px] bg-[#121316] border border-[#262930] flex items-center justify-center shrink-0 p-1">
-                              {resolved.sprite ? (
-                                <img
-                                  src={resolved.sprite.dataUrl}
-                                  alt={resolved.name}
-                                  referrerPolicy="no-referrer"
-                                  className={`w-full h-full object-contain ${
-                                    textureFilter === 'nearest'
-                                      ? '[image-rendering:pixelated]'
-                                      : ''
-                                  }`}
-                                />
-                              ) : (
-                                <ObjectTypeGlyph
-                                  type={resolved.objectType}
-                                  className="w-4 h-4 text-[#8B93A1]"
-                                />
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="text-xs font-medium text-white truncate">
-                                {resolved.name}
-                              </div>
-                              <div className="text-[10px] text-[#8B93A1] truncate">
-                                {layerName} · {originText}
-                              </div>
-                            </div>
-                          </button>
-
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => focusPlacementOnMap(placement)}
-                              aria-label={`Inspect ${resolved.name}`}
-                              title="Inspect on map"
-                              className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#2E3138] cursor-pointer"
-                            >
-                              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deletePlacementById(placement.id)}
-                              aria-label={`Delete ${resolved.name} from map`}
-                              title="Delete from map"
-                              className="w-7 h-7 flex items-center justify-center rounded-[3px] text-[#8B93A1] hover:text-[#FCA5A5] hover:bg-[#2B1D1F] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="flex-1 flex flex-col min-h-0">
-                <div className="h-9 px-3 bg-[#16181D] border-b border-[#26282E] flex items-center justify-between shrink-0">
-                  <span className="text-[11px] font-medium text-[#9CA3AF]">
-                    Draw Order · Back to Front
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleAddLayer}
-                    className="inline-flex items-center gap-1 h-6 px-2 bg-[#E5E7EB] hover:bg-white text-[#141517] text-[11px] font-semibold rounded-[2px] cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add</span>
-                  </button>
-                </div>
-
-                <ul className="flex-1 overflow-y-auto divide-y divide-[#22242A]">
-                  {[...map.layers].reverse().map((layer, revIdx) => {
-                    const actualIdx = map.layers.length - 1 - revIdx;
-                    const isActive = layer.id === activeLayer?.id;
-                    const isRenaming = renamingLayerId === layer.id;
-                    const countOnLayer = map.placements.filter(
-                      (p) => p.layerId === layer.id
-                    ).length;
-
-                    return (
-                      <li
-                        key={layer.id}
-                        onClick={() => selectActiveLayer(layer.id)}
-                        className={`p-3 space-y-2 cursor-pointer transition-colors ${
-                          isActive ? 'bg-[#23262F]' : 'hover:bg-[#1A1C21]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          {isRenaming ? (
-                            <div
-                              className="flex items-center gap-1 flex-1 min-w-0"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <input
-                                type="text"
-                                value={layerRenameValue}
-                                onChange={(e) => setLayerRenameValue(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') handleCommitLayerRename(layer.id);
-                                  if (e.key === 'Escape') setRenamingLayerId(null);
-                                }}
-                                autoFocus
-                                className="w-full h-6 px-1.5 bg-[#0F1013] border border-[#4B5563] rounded-[2px] text-xs text-white focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleCommitLayerRename(layer.id)}
-                                aria-label="Save depth name"
-                                className="p-1 text-white cursor-pointer"
-                              >
-                                <Check className="w-3 h-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="min-w-0 flex items-center gap-1.5">
-                              <span className="text-xs font-medium text-white truncate">
-                                {layer.name}
-                              </span>
-                              <span className="text-[10px] font-mono tabular-nums text-[#8B93A1]">
-                                ({countOnLayer})
-                              </span>
-                            </div>
-                          )}
-
-                          <div
-                            className="flex items-center gap-0.5 shrink-0"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleToggleLayerLock(layer.id)}
-                              aria-label={layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`}
-                              title={layer.locked ? 'Unlock' : 'Lock'}
-                              className={`p-1 cursor-pointer ${
-                                layer.locked
-                                  ? 'text-[#FCA5A5] hover:text-white'
-                                  : 'text-[#8B93A1] hover:text-white'
-                              }`}
-                            >
-                              {layer.locked ? (
-                                <Lock className="w-3 h-3" />
-                              ) : (
-                                <Unlock className="w-3 h-3" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDuplicateLayer(layer.id)}
-                              aria-label={`Duplicate ${layer.name}`}
-                              title="Duplicate"
-                              className="p-1 text-[#8B93A1] hover:text-white cursor-pointer"
-                            >
-                              <Copy className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRenamingLayerId(layer.id);
-                                setLayerRenameValue(layer.name);
-                              }}
-                              aria-label={`Rename ${layer.name}`}
-                              title="Rename"
-                              className="p-1 text-[#8B93A1] hover:text-white cursor-pointer"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleMoveLayer(actualIdx, 1)}
-                              disabled={actualIdx >= map.layers.length - 1}
-                              aria-label="Bring forward"
-                              className="p-1 text-[#8B93A1] hover:text-white disabled:opacity-30 cursor-pointer"
-                            >
-                              <ArrowUp className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleMoveLayer(actualIdx, -1)}
-                              disabled={actualIdx <= 0}
-                              aria-label="Send backward"
-                              className="p-1 text-[#8B93A1] hover:text-white disabled:opacity-30 cursor-pointer"
-                            >
-                              <ArrowDown className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleLayerVisibility(layer.id)}
-                              aria-label={layer.visible ? 'Hide' : 'Show'}
-                              className="p-1 text-[#8B93A1] hover:text-white cursor-pointer"
-                            >
-                              {layer.visible ? (
-                                <Eye className="w-3.5 h-3.5" />
-                              ) : (
-                                <EyeOff className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                            {map.layers.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteLayer(layer.id)}
-                                aria-label={`Delete ${layer.name}`}
-                                className="p-1 text-[#8B93A1] hover:text-[#FCA5A5] cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex items-center gap-2"
-                        >
-                          <span className="text-[10px] text-[#8B93A1]">Opacity</span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={Math.round(layer.opacity * 100)}
-                            onChange={(e) =>
-                              handleLayerOpacityChange(layer.id, Number(e.target.value) / 100)
-                            }
-                            aria-label={`${layer.name} opacity`}
-                            className="flex-1 h-1 accent-[#E5E7EB] cursor-pointer"
-                          />
-                          <span className="w-8 text-right font-mono tabular-nums text-[10px] text-[#D1D5DB]">
-                            {Math.round(layer.opacity * 100)}%
-                          </span>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
-          </aside>
-        )}
-
-        {/* Main Map Viewport (Dark Workspace Surround + Clear Bounded Map Grid Board) */}
+      {/* Full-Bleed Map Workspace */}
+      <div className="flex-1 min-h-0 relative overflow-hidden">
         <main
           ref={viewportRef}
           onPointerDown={handleViewportPointerDown}
@@ -2857,7 +2560,7 @@ export function MapGridCanvas({
           onPointerCancel={handleViewportPointerUp}
           onPointerLeave={() => setHoverWorld(null)}
           onContextMenu={(e) => e.preventDefault()}
-          className={`flex-1 relative overflow-hidden touch-none bg-[#090A0D] ${
+          className={`w-full h-full relative overflow-hidden touch-none bg-[#090B10] ${
             spacePressed || tool === 'pan'
               ? 'cursor-grab active:cursor-grabbing'
               : (tool === 'place' && activeObject) ||
@@ -2881,14 +2584,25 @@ export function MapGridCanvas({
               boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55)',
             }}
           >
-            {/* Layers & Placed Objects */}
+            {/* Layers & Placed Objects (Inactive layers rendered semi-gray; per-layer parallax applied) */}
             {map.layers.map((layer) => {
               if (!layer.visible) return null;
+              const isActiveLayer = layer.id === activeLayer?.id;
+              const shift = getLayerParallaxShift(layer);
               const layerPlacements = map.placements.filter((p) => p.layerId === layer.id);
               return (
                 <div
                   key={layer.id}
-                  style={{ opacity: layer.opacity }}
+                  style={{
+                    opacity: layer.opacity,
+                    transform:
+                      shift.x === 0 && shift.y === 0
+                        ? undefined
+                        : `translate3d(${shift.x}px, ${shift.y}px, 0)`,
+                    filter: isActiveLayer
+                      ? undefined
+                      : 'grayscale(82%) saturate(0.35) brightness(0.76)',
+                  }}
                   className="absolute inset-0"
                 >
                   {layerPlacements.map((placement) => {
@@ -2910,6 +2624,21 @@ export function MapGridCanvas({
                     const handleSize = Math.max(7, Math.min(12, 9 / zoom));
                     const handleOffset = -handleSize / 2;
 
+                    const hasTint =
+                      resolved.tintColor &&
+                      resolved.tintColor.toUpperCase() !== '#FFFFFF';
+                    const outlineComp = resolved.components.find(
+                      (c) => c.enabled && c.type === 'outline'
+                    );
+                    const outlineColor =
+                      typeof outlineComp?.settings.color === 'string'
+                        ? outlineComp.settings.color
+                        : '#A8C7FA';
+                    const outlineWidth =
+                      typeof outlineComp?.settings.width === 'number'
+                        ? Math.max(1, Math.min(8, outlineComp.settings.width))
+                        : 2;
+
                     return (
                       <div
                         key={placement.id}
@@ -2917,37 +2646,82 @@ export function MapGridCanvas({
                           transform: `translate3d(${placement.x}px, ${placement.y}px, 0)`,
                           width: `${placement.width}px`,
                           height: `${placement.height}px`,
+                          opacity:
+                            (resolved.opacity / 100) * (resolved.enabled ? 1 : 0.42),
+                          boxShadow: outlineComp
+                            ? `0 0 0 ${outlineWidth}px ${outlineColor}`
+                            : undefined,
                         }}
                         className={`absolute top-0 left-0 flex items-center justify-center ${
                           isSelected
-                            ? 'ring-2 ring-white bg-white/10'
+                            ? 'ring-2 ring-[#A8C7FA] bg-[#A8C7FA]/10'
                             : isMainAnchor
                             ? 'ring-1 ring-white/30'
+                            : !resolved.enabled
+                            ? 'outline-1 outline-dashed outline-[#FFB4AB]/55'
                             : ''
                         }`}
                       >
                         {resolved.sprite ? (
-                          <img
-                            src={resolved.sprite.dataUrl}
-                            alt={resolved.name}
-                            referrerPolicy="no-referrer"
-                            className={`w-full h-full object-contain ${
-                              textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
-                            }`}
-                          />
+                          resolved.textureFit === 'tile' ? (
+                            <div
+                              aria-label={resolved.name}
+                              style={{
+                                backgroundImage: `url(${resolved.sprite.dataUrl})`,
+                                backgroundRepeat: 'repeat',
+                                backgroundSize: `${Math.max(8, gridSize)}px ${Math.max(8, gridSize)}px`,
+                                backgroundColor: hasTint ? resolved.tintColor : undefined,
+                                backgroundBlendMode: hasTint ? 'multiply' : undefined,
+                              }}
+                              className={`w-full h-full ${
+                                textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
+                              }`}
+                            />
+                          ) : (
+                            <div className="relative w-full h-full overflow-hidden">
+                              <img
+                                src={resolved.sprite.dataUrl}
+                                alt={resolved.name}
+                                referrerPolicy="no-referrer"
+                                className={`w-full h-full ${
+                                  resolved.textureFit === 'cover' ? 'object-cover' : 'object-fill'
+                                } ${
+                                  textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
+                                }`}
+                              />
+                              {hasTint && (
+                                <div
+                                  style={{
+                                    backgroundColor: resolved.tintColor,
+                                    mixBlendMode: 'multiply',
+                                  }}
+                                  className="absolute inset-0 pointer-events-none"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </div>
+                          )
                         ) : (
-                          <div className="w-full h-full bg-[#24262C]/85 border border-[#4B5563] flex items-center justify-center">
+                          <div
+                            style={{
+                              backgroundColor: hasTint ? resolved.tintColor : undefined,
+                            }}
+                            className={`w-full h-full ring-1 ring-white/15 flex items-center justify-center ${
+                              hasTint ? '' : 'bg-[#1E222E]/85'
+                            }`}
+                          >
                             <ObjectTypeGlyph
                               type={resolved.objectType}
-                              className="w-4 h-4 text-[#D1D5DB]"
+                              className="w-4 h-4 text-[#C4C9DB]"
                             />
                           </div>
                         )}
 
-                        {(showColliders || isEditingColliders) && (
+                        {resolved.objectType !== 'decoration' &&
+                          (showColliders || isEditingColliders) && (
                           <MapColliderOverlay
-                            objectWidth={placement.width}
-                            objectHeight={placement.height}
+                            objectWidth={resolved.width ?? placement.width ?? gridSize}
+                            objectHeight={resolved.height ?? placement.height ?? gridSize}
                             objectType={resolved.objectType}
                             zoom={zoom}
                             locked={Boolean(layer.locked)}
@@ -2974,7 +2748,7 @@ export function MapGridCanvas({
 
                         {isMainAnchor && (
                           <span
-                            className="absolute -top-3 left-1/2 -translate-x-1/2 px-1 py-[1px] rounded-[2px] bg-[#141517]/75 border border-white/15 text-[#9CA3AF] text-[7px] font-medium tracking-wider uppercase leading-none pointer-events-none whitespace-nowrap"
+                            className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-[#244075]/90 text-[#D6E3FF] text-[7px] font-semibold tracking-wider uppercase leading-none pointer-events-none whitespace-nowrap shadow"
                             title="Main Actor"
                           >
                             MAIN
@@ -3007,7 +2781,7 @@ export function MapGridCanvas({
                                 height: `${handleSize}px`,
                                 cursor: handle.cursor,
                               }}
-                              className="pointer-events-auto absolute z-30 bg-white border border-[#141517] rounded-[1px] shadow-sm hover:scale-125 transition-transform"
+                              className="pointer-events-auto absolute z-30 bg-[#A8C7FA] border border-[#062E6F] rounded-full shadow-sm hover:scale-125 transition-transform"
                             />
                           ))}
                       </div>
@@ -3070,8 +2844,8 @@ export function MapGridCanvas({
                       cx={fx}
                       cy={fy}
                       r={r}
-                      fill="rgba(96, 165, 250, 0.18)"
-                      stroke="#60A5FA"
+                      fill="rgba(168, 199, 250, 0.2)"
+                      stroke="#A8C7FA"
                       strokeWidth={1.5 / zoom}
                     />
                     <line
@@ -3079,7 +2853,7 @@ export function MapGridCanvas({
                       y1={fy}
                       x2={fx + arm}
                       y2={fy}
-                      stroke="#60A5FA"
+                      stroke="#A8C7FA"
                       strokeWidth={1.5 / zoom}
                     />
                     <line
@@ -3087,7 +2861,7 @@ export function MapGridCanvas({
                       y1={fy - arm}
                       x2={fx}
                       y2={fy + arm}
-                      stroke="#60A5FA"
+                      stroke="#A8C7FA"
                       strokeWidth={1.5 / zoom}
                     />
                   </g>
@@ -3099,11 +2873,11 @@ export function MapGridCanvas({
             {hoverSnap && (tool === 'place' || tool === 'erase') && (
               <div
                 style={{
-                  transform: `translate3d(${hoverSnap.x}px, ${hoverSnap.y}px, 0)`,
+                  transform: `translate3d(${hoverSnap.x + activeLayerShift.x}px, ${hoverSnap.y + activeLayerShift.y}px, 0)`,
                   width: `${gridSize}px`,
                   height: `${gridSize}px`,
                   borderColor:
-                    tool === 'erase' ? 'rgba(248,113,113,0.9)' : hoverHighlightStroke,
+                    tool === 'erase' ? 'rgba(255,180,171,0.9)' : hoverHighlightStroke,
                   borderWidth: `${Math.max(1, 1.5 / zoom)}px`,
                 }}
                 className={`absolute top-0 left-0 z-20 flex items-center justify-center border ${
@@ -3133,191 +2907,129 @@ export function MapGridCanvas({
             )}
           </div>
 
-          {/* Interactive Anchor / Static Camera Pick Prompt */}
-          {(tool === 'anchor-main-actor' || tool === 'pick-camera-center') && !lockedNotice && (
-            <div
-              onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 bg-[#1B1C20]/95 border border-[#4B5563] rounded-[4px] text-xs font-medium text-[#E5E7EB] shadow-lg"
-            >
-              {tool === 'anchor-main-actor' ? (
-                <>
-                  <span className="px-1.5 py-[1px] rounded-[2px] bg-[#2A2D36] border border-[#3B3F4C] text-[#D1D5DB] text-[9px] font-semibold tracking-wider uppercase leading-none shrink-0">
-                    MAIN
-                  </span>
-                  <span>Click any object on the map to anchor the Main Actor</span>
-                </>
-              ) : (
-                <>
-                  <Crosshair className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" aria-hidden="true" />
-                  <span>Click anywhere on the map to set the Static Camera center</span>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setTool('select')}
-                className="ml-1 px-1.5 py-0.5 rounded-[2px] bg-[#2E313A] hover:bg-[#3A3E4A] text-[10px] text-white cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-
-          {/* Locked Layer Notice */}
-          {lockedNotice && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1.5 bg-[#2A1B1D]/95 border border-[#7F1D1D] rounded-[4px] text-xs font-medium text-[#FCA5A5] pointer-events-none">
-              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{lockedNotice}</span>
-            </div>
-          )}
-
-          {/* Bottom-Center Map Tools Dock */}
+          {/* Floating Top-Left: Back + Map Badge + Undo/Redo */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 p-1 bg-[#1B1C20]/95 border border-[#32343A] rounded-[4px]"
+            className="absolute top-3 left-3 z-20 flex items-center gap-2 max-w-[calc(100%-14rem)]"
+          >
+            <button
+              type="button"
+              onClick={onBack}
+              title="Back to World Map"
+              aria-label="Back to World Map"
+              className="m3-motion m3-press w-9 h-9 flex items-center justify-center rounded-full bg-[#1E222E]/90 hover:bg-[#282E3E] backdrop-blur-md ring-1 ring-white/10 text-[#E4E6F0] cursor-pointer shadow-lg shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <div className="hidden md:flex items-center gap-2 h-9 px-3.5 rounded-full bg-[#1E222E]/85 backdrop-blur-md ring-1 ring-white/10 text-xs shadow-lg min-w-0">
+              <span className="text-[#9CA4BA] truncate max-w-[110px]">{projectName}</span>
+              <span className="text-[#565E73]" aria-hidden="true">·</span>
+              <span className="font-display font-semibold text-[#E4E6F0] truncate max-w-[140px]">
+                {map.name}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-0.5 h-9 px-1 rounded-full bg-[#1E222E]/90 backdrop-blur-md ring-1 ring-white/10 shadow-lg shrink-0">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={historyIndex <= 0}
+                title="Undo (Ctrl+Z)"
+                aria-label="Undo"
+                className="m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={historyIndex >= historyRef.current.length - 1}
+                title="Redo (Ctrl+Y)"
+                aria-label="Redo"
+                className="m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Floating Top-Center: Builda [ Map | UI ⇄ ] Switcher */}
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full p-1 shadow-xl"
+          >
+            <button
+              type="button"
+              className="m3-motion h-7 px-3.5 rounded-full bg-[#244075] text-[#D6E3FF] text-xs font-semibold cursor-default whitespace-nowrap"
+            >
+              Map
+            </button>
+            {onOpenUiEditor ? (
+              <button
+                type="button"
+                onClick={onOpenUiEditor}
+                title="Switch to UI Editor"
+                className="m3-motion m3-press h-7 px-3.5 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold text-[#C4C9DB] hover:text-white hover:bg-white/8 cursor-pointer whitespace-nowrap"
+              >
+                <span>UI</span>
+                <ArrowLeftRight className="w-3 h-3 opacity-80" aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="h-7 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#565E73] whitespace-nowrap">
+                <span>UI</span>
+                <ArrowLeftRight className="w-3 h-3 opacity-50" aria-hidden="true" />
+              </span>
+            )}
+          </div>
+
+          {/* Floating Top-Right: Select/Pan + Live Coords + Zoom Capsule */}
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="flex absolute top-3 right-3 z-20 items-center gap-0.5 px-1.5 py-1 bg-[#1E222E]/90 backdrop-blur-md ring-1 ring-white/10 rounded-full text-[11px] font-mono tabular-nums text-[#DAE2F9] shadow-xl"
           >
             <button
               type="button"
               onClick={() => setTool('select')}
               title="Select & Move"
               aria-label="Select and move"
-              className={`w-9 h-9 flex items-center justify-center rounded-[3px] transition-colors cursor-pointer ${
+              className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
                 tool === 'select'
-                  ? 'bg-[#E5E7EB] text-[#141517]'
-                  : 'text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34]'
+                  ? 'bg-[#A8C7FA] text-[#062E6F]'
+                  : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
               }`}
             >
-              <MousePointer2 className="w-4 h-4" />
+              <MousePointer2 className="w-3.5 h-3.5" />
             </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
-                  const first = universalAssets.find((a) => a.kind === 'object');
-                  if (first) setSelectedObjectId(first.id);
-                }
-                setTool('place');
-                if (!showToolbox) setShowToolbox(true);
-              }}
-              title={activeObject ? `Place ${activeObject.name}` : 'Place Object'}
-              aria-label="Place object"
-              className={`h-9 px-2.5 flex items-center gap-1.5 rounded-[3px] transition-colors cursor-pointer ${
-                tool === 'place'
-                  ? 'bg-[#E5E7EB] text-[#141517]'
-                  : 'text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34]'
-              }`}
-            >
-              <Stamp className="w-4 h-4 shrink-0" />
-              {activeObject && (
-                <span className="text-[11px] font-medium max-w-[84px] truncate hidden sm:inline">
-                  {activeObject.name}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTool('erase')}
-              title="Erase on active layer"
-              aria-label="Erase"
-              className={`w-9 h-9 flex items-center justify-center rounded-[3px] transition-colors cursor-pointer ${
-                tool === 'erase'
-                  ? 'bg-[#E5E7EB] text-[#141517]'
-                  : 'text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34]'
-              }`}
-            >
-              <Eraser className="w-4 h-4" />
-            </button>
-
             <button
               type="button"
               onClick={() => setTool('pan')}
               title="Pan View (or hold Space)"
               aria-label="Pan view"
-              className={`w-9 h-9 flex items-center justify-center rounded-[3px] transition-colors cursor-pointer ${
+              className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
                 tool === 'pan'
-                  ? 'bg-[#E5E7EB] text-[#141517]'
-                  : 'text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34]'
+                  ? 'bg-[#A8C7FA] text-[#062E6F]'
+                  : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
               }`}
             >
-              <Hand className="w-4 h-4" />
+              <Hand className="w-3.5 h-3.5" />
             </button>
 
-            <div className="w-px h-6 bg-[#32343A] mx-0.5" aria-hidden="true" />
+            <div className="w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
 
-            <div
-              className="flex items-center bg-[#101114] border border-[#2C2F37] rounded-[3px] p-0.5"
-              title="Movement mode for non-blocks (Grid auto-snaps, Free moves & resizes freely)"
-            >
-              <button
-                type="button"
-                onClick={() => setSnapToGrid(true)}
-                className={`inline-flex items-center gap-1 h-7 px-2 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
-                  snapToGrid
-                    ? 'bg-[#E5E7EB] text-[#141517] font-semibold'
-                    : 'text-[#9CA3AF] hover:text-white'
-                }`}
-              >
-                <Magnet className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>Grid</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSnapToGrid(false)}
-                className={`inline-flex items-center gap-1 h-7 px-2 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
-                  !snapToGrid
-                    ? 'bg-[#E5E7EB] text-[#141517] font-semibold'
-                    : 'text-[#9CA3AF] hover:text-white'
-                }`}
-              >
-                <Move className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>Free</span>
-              </button>
-            </div>
-
-            <div className="w-px h-6 bg-[#32343A] mx-0.5" aria-hidden="true" />
-
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={historyIndex <= 0}
-              title="Undo (Ctrl+Z)"
-              aria-label="Undo"
-              className="w-9 h-9 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-            >
-              <Undo2 className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRedo}
-              disabled={historyIndex >= historyRef.current.length - 1}
-              title="Redo (Ctrl+Y)"
-              aria-label="Redo"
-              className="w-9 h-9 flex items-center justify-center rounded-[3px] text-[#D1D5DB] hover:text-white hover:bg-[#2A2D34] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-            >
-              <Redo2 className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Top-Right Compact Zoom Controls */}
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="flex absolute top-3 right-3 z-20 items-center gap-0.5 px-1.5 py-1 bg-[#1B1C20]/90 border border-[#32343A] rounded-[4px] text-[11px] font-mono tabular-nums text-[#D1D5DB]"
-          >
             {hoverSnap && (
               <>
-                <span className="hidden xl:inline px-1.5 text-[10px] text-[#9CA3AF]">
+                <span className="hidden xl:inline px-1.5 text-[10px] text-[#9CA4BA]">
                   {hoverSnap.col + 1},{hoverSnap.row + 1}
                 </span>
-                <div className="hidden xl:block w-px h-4 bg-[#32343A] mx-0.5" aria-hidden="true" />
+                <div className="hidden xl:block w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
               </>
             )}
             <button
               type="button"
               onClick={() => handleZoomStep(-1)}
               aria-label="Zoom out"
-              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center rounded-[2px] hover:bg-[#2A2D34] cursor-pointer"
+              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -3325,7 +3037,7 @@ export function MapGridCanvas({
               type="button"
               onClick={() => centerBoardInView()}
               title="Reset zoom to fit map (0)"
-              className="px-1.5 h-7 sm:h-6 rounded-[2px] hover:bg-[#2A2D34] cursor-pointer"
+              className="px-2 h-7 rounded-full hover:bg-white/10 cursor-pointer"
             >
               {Math.round(zoom * 100)}%
             </button>
@@ -3333,7 +3045,7 @@ export function MapGridCanvas({
               type="button"
               onClick={() => handleZoomStep(1)}
               aria-label="Zoom in"
-              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center rounded-[2px] hover:bg-[#2A2D34] cursor-pointer"
+              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
@@ -3342,32 +3054,890 @@ export function MapGridCanvas({
               onClick={() => centerBoardInView()}
               title="Center map"
               aria-label="Center map"
-              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center rounded-[2px] hover:bg-[#2A2D34] text-white cursor-pointer"
+              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
             >
               <LocateFixed className="w-3.5 h-3.5" />
             </button>
           </div>
-        </main>
 
-        {/* Contextual Right Inspector (only visible when an object on the map is selected) */}
-        {selectedPlacement && (() => {
-          const resolved = resolvePlacementProps(
-            selectedPlacement,
-            objectsById,
-            universalAssets
-          );
-          const scopeLabel = !resolved.hasGlobal
-            ? 'Local'
-            : resolved.isOverridden
-            ? 'Modified'
-            : 'Global';
-          return (
-            <aside
-              className="absolute inset-y-0 right-0 z-30 lg:static lg:z-20 w-72 sm:w-80 bg-[#141518] border-l border-[#22252D] flex flex-col shrink-0 shadow-2xl lg:shadow-none min-h-0"
-              aria-label="Object Inspector"
+          {/* Floating Right-Edge Vertical Action Rail (Builda-inspired) */}
+          <aside
+            onPointerDown={(e) => e.stopPropagation()}
+            aria-label="Map tools rail"
+            className="absolute top-15 right-3 z-20 flex flex-col gap-1 p-1.5 bg-[#171A23]/92 backdrop-blur-md ring-1 ring-white/10 rounded-[22px] shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setShowMapConfigPopover((v) => !v)}
+              title="Map Configuration (Grid, Background, Camera)"
+              className={`m3-motion m3-press w-13 py-1.5 px-1 rounded-2xl flex flex-col items-center gap-0.5 cursor-pointer ${
+                showMapConfigPopover
+                  ? 'bg-[#244075] text-[#D6E3FF]'
+                  : 'text-[#C4C9DB] hover:text-white hover:bg-white/8'
+              }`}
             >
+              <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="text-[9px] font-semibold leading-tight">Config</span>
+            </button>
+
+            {onOpenVariables && (
+              <button
+                type="button"
+                onClick={onOpenVariables}
+                title="Variables & Tables"
+                className="m3-motion m3-press w-13 py-1.5 px-1 rounded-2xl flex flex-col items-center gap-0.5 text-[#C4C9DB] hover:text-white hover:bg-white/8 cursor-pointer"
+              >
+                <Database className="w-4 h-4 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+                <span className="text-[9px] font-semibold leading-tight">Data</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenAssets}
+              title="Resource Manager"
+              className="m3-motion m3-press w-13 py-1.5 px-1 rounded-2xl flex flex-col items-center gap-0.5 text-[#C4C9DB] hover:text-white hover:bg-white/8 cursor-pointer"
+            >
+              <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="text-[9px] font-semibold leading-tight">Assets</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenProjectSettings}
+              title="Project Settings"
+              className="m3-motion m3-press w-13 py-1.5 px-1 rounded-2xl flex flex-col items-center gap-0.5 text-[#C4C9DB] hover:text-white hover:bg-white/8 cursor-pointer"
+            >
+              <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="text-[9px] font-semibold leading-tight">Project</span>
+            </button>
+
+            <div className="h-px bg-white/10 mx-1.5 my-0.5" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={onRunMap}
+              title="Run this map"
+              className="m3-motion m3-press w-13 py-2 px-1 rounded-2xl bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] flex flex-col items-center gap-0.5 cursor-pointer shadow-sm"
+            >
+              <Play className="w-4 h-4 shrink-0 fill-current" aria-hidden="true" />
+              <span className="text-[9px] font-bold leading-tight">Run</span>
+            </button>
+          </aside>
+
+          {/* Floating Left Layers Drawer (collapsible, overlays canvas without squeezing it) */}
+          {showLayersPanel && (
+            <aside
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-15 left-3 bottom-14 z-30 w-72 sm:w-80 bg-[#171A23]/95 backdrop-blur-md ring-1 ring-white/12 rounded-[24px] flex flex-col shadow-2xl min-h-0 overflow-hidden"
+              aria-label="Map Layers"
+            >
+              <div className="h-11 px-3 border-b border-white/8 flex items-center justify-between gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Layers className="w-4 h-4 text-[#A8C7FA] shrink-0" aria-hidden="true" />
+                  <span className="font-display text-sm font-semibold text-[#E4E6F0] truncate">
+                    Layers
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums text-[#9CA4BA]">
+                    {map.layers.length}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewParallax((v) => !v)}
+                    title="Preview layer parallax while panning"
+                    className={`m3-motion h-7 px-2.5 rounded-full text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                      previewParallax
+                        ? 'bg-[#244075] text-[#D6E3FF]'
+                        : 'bg-[#262B3A] text-[#9CA4BA] hover:text-white'
+                    }`}
+                  >
+                    Parallax
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddLayer}
+                    className="m3-motion m3-press inline-flex items-center gap-1 h-7 px-2.5 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-[11px] font-semibold rounded-full cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-3 h-3" aria-hidden="true" />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowLayersPanel(false)}
+                    title="Close Layers panel"
+                    aria-label="Close Layers panel"
+                    className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Main Actor Anchor Card */}
+              <div className="mx-2.5 mt-2.5 mb-1 px-2.5 py-2 bg-[#1E222E] ring-1 ring-white/6 rounded-2xl flex items-center gap-2 shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-[#244075] text-[#D6E3FF] text-[9px] font-semibold tracking-wider uppercase leading-none shrink-0">
+                  MAIN
+                </span>
+                {mainActorPlacement && mainActorResolved ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => focusPlacementOnMap(mainActorPlacement, true)}
+                      className="flex-1 min-w-0 text-xs font-medium text-[#E4E6F0] hover:text-white truncate text-left cursor-pointer"
+                      title="Focus Main Actor on map"
+                    >
+                      {mainActorResolved.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTool((prev) =>
+                          prev === 'anchor-main-actor' ? 'select' : 'anchor-main-actor'
+                        )
+                      }
+                      className={`m3-motion h-6 px-2.5 rounded-full text-[10px] font-semibold cursor-pointer shrink-0 ${
+                        tool === 'anchor-main-actor'
+                          ? 'bg-[#A8C7FA] text-[#062E6F]'
+                          : 'bg-[#262B3A] text-[#DAE2F9] hover:bg-[#303749]'
+                      }`}
+                    >
+                      Move
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateMapData(map.id, { mainActorPlacementId: null })}
+                      title="Remove Main Actor anchor"
+                      aria-label="Remove Main Actor anchor"
+                      className="m3-motion w-6 h-6 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24] cursor-pointer shrink-0"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTool((prev) =>
+                        prev === 'anchor-main-actor' ? 'select' : 'anchor-main-actor'
+                      )
+                    }
+                    className={`m3-motion flex-1 h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
+                      tool === 'anchor-main-actor'
+                        ? 'bg-[#A8C7FA] text-[#062E6F] font-semibold'
+                        : 'bg-[#262B3A] hover:bg-[#303749] text-[#DAE2F9]'
+                    }`}
+                  >
+                    <Crosshair className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {tool === 'anchor-main-actor' ? 'Click any object...' : 'Anchor Main Actor'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+                {[...map.layers].reverse().map((layer, revIdx) => {
+                  const actualIdx = map.layers.length - 1 - revIdx;
+                  const isActive = layer.id === activeLayer?.id;
+                  const isExpanded = expandedLayerId === layer.id;
+                  const isRenaming = renamingLayerId === layer.id;
+                  const px =
+                    typeof layer.parallaxX === 'number' && Number.isFinite(layer.parallaxX)
+                      ? layer.parallaxX
+                      : 1;
+                  const py =
+                    typeof layer.parallaxY === 'number' && Number.isFinite(layer.parallaxY)
+                      ? layer.parallaxY
+                      : 1;
+                  const hasParallax = Math.abs(px - 1) > 0.01 || Math.abs(py - 1) > 0.01;
+                  const stats = getLayerObjectStats(layer.id);
+                  const q = layerSearch.trim().toLowerCase();
+                  const sourceList =
+                    layerItemsMode === 'all' || stats.nonBlockCount === 0
+                      ? stats.allInLayer
+                      : stats.nonBlocks;
+                  const filteredLayerObjects = q
+                    ? sourceList.filter(({ resolved }) =>
+                        resolved.name.toLowerCase().includes(q)
+                      )
+                    : sourceList;
+
+                  return (
+                    <div
+                      key={layer.id}
+                      className={`m3-motion rounded-2xl overflow-hidden ${
+                        isActive
+                          ? 'bg-[#222838] ring-1 ring-[#A8C7FA]/55'
+                          : 'bg-[#1B1F2A] ring-1 ring-white/6 hover:bg-[#202533]'
+                      }`}
+                    >
+                      {/* Layer Header Row */}
+                      <div
+                        onClick={() => selectActiveLayer(layer.id, true)}
+                        className="px-2.5 py-2 flex items-center justify-between gap-1.5 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1 min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!isActive) {
+                                selectActiveLayer(layer.id, true);
+                              } else {
+                                setExpandedLayerId((prev) =>
+                                  prev === layer.id ? null : layer.id
+                                );
+                              }
+                            }}
+                            aria-label={isExpanded ? `Collapse ${layer.name}` : `Expand ${layer.name}`}
+                            className="w-6 h-6 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/5 shrink-0 cursor-pointer"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+
+                          {isRenaming ? (
+                            <div
+                              className="flex items-center gap-1 flex-1 min-w-0"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="text"
+                                value={layerRenameValue}
+                                onChange={(e) => setLayerRenameValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleCommitLayerRename(layer.id);
+                                  if (e.key === 'Escape') setRenamingLayerId(null);
+                                }}
+                                onBlur={() => handleCommitLayerRename(layer.id)}
+                                autoFocus
+                                className="w-full h-6 px-2 bg-[#11131A] border border-[#A8C7FA] rounded-lg text-xs text-[#E4E6F0] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleCommitLayerRename(layer.id)}
+                                aria-label="Save layer name"
+                                className="p-1 text-[#A8C7FA] cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                setRenamingLayerId(layer.id);
+                                setLayerRenameValue(layer.name);
+                              }}
+                              title="Click to edit layer · Double-click to rename"
+                              className="min-w-0 flex items-center gap-1.5 flex-1"
+                            >
+                              <span
+                                className={`text-xs truncate ${
+                                  isActive ? 'font-semibold text-[#E4E6F0]' : 'font-medium text-[#C4C9DB]'
+                                }`}
+                              >
+                                {layer.name}
+                              </span>
+                              <span className="text-[10px] font-mono tabular-nums text-[#9CA4BA] shrink-0">
+                                {stats.totalCount}
+                              </span>
+                              {hasParallax && (
+                                <span className="text-[10px] font-mono tabular-nums text-[#A8C7FA] shrink-0">
+                                  {px === py ? `${px.toFixed(1)}×` : `${px.toFixed(1)}/${py.toFixed(1)}`}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div
+                          className="flex items-center gap-0.5 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLayerVisibility(layer.id)}
+                            aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
+                            title={layer.visible ? 'Hide layer' : 'Show layer'}
+                            className={`p-1 rounded-full hover:bg-white/5 cursor-pointer ${
+                              layer.visible ? 'text-[#9CA4BA] hover:text-white' : 'text-[#565E73]'
+                            }`}
+                          >
+                            {layer.visible ? (
+                              <Eye className="w-3.5 h-3.5" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLayerLock(layer.id)}
+                            aria-label={layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`}
+                            title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                            className={`p-1 rounded-full hover:bg-white/5 cursor-pointer ${
+                              layer.locked
+                                ? 'text-[#FFB4AB] hover:text-white'
+                                : 'text-[#9CA4BA] hover:text-white'
+                            }`}
+                          >
+                            {layer.locked ? (
+                              <Lock className="w-3 h-3" />
+                            ) : (
+                              <Unlock className="w-3 h-3" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveLayer(actualIdx, 1)}
+                            disabled={actualIdx >= map.layers.length - 1}
+                            aria-label="Bring layer forward"
+                            title="Bring forward"
+                            className="p-1 rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/5 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveLayer(actualIdx, -1)}
+                            disabled={actualIdx <= 0}
+                            aria-label="Send layer backward"
+                            title="Send backward"
+                            className="p-1 rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/5 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Expanded Selected Layer Controls + Unfolded Objects */}
+                      {isExpanded && (
+                        <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-white/8 bg-[#181C26]">
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenamingLayerId(layer.id);
+                                  setLayerRenameValue(layer.name);
+                                }}
+                                title="Rename layer"
+                                className="m3-motion h-6 px-2.5 inline-flex items-center gap-1 rounded-full bg-[#262B3A] hover:bg-[#303749] text-[10px] font-medium text-[#DAE2F9] hover:text-white cursor-pointer"
+                              >
+                                <Pencil className="w-2.5 h-2.5" />
+                                <span>Rename</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDuplicateLayer(layer.id)}
+                                title="Duplicate layer"
+                                className="m3-motion h-6 px-2.5 inline-flex items-center gap-1 rounded-full bg-[#262B3A] hover:bg-[#303749] text-[10px] font-medium text-[#DAE2F9] hover:text-white cursor-pointer"
+                              >
+                                <Copy className="w-2.5 h-2.5" />
+                                <span>Copy</span>
+                              </button>
+                              {actualIdx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMergeLayerDown(layer.id)}
+                                  title={`Merge objects down into ${map.layers[actualIdx - 1]?.name ?? 'lower layer'}`}
+                                  className="m3-motion h-6 px-2.5 inline-flex items-center gap-1 rounded-full bg-[#262B3A] hover:bg-[#303749] text-[10px] font-medium text-[#DAE2F9] hover:text-white cursor-pointer"
+                                >
+                                  <ArrowDownToLine className="w-2.5 h-2.5" />
+                                  <span>Merge</span>
+                                </button>
+                              )}
+                            </div>
+                            {map.layers.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteLayer(layer.id)}
+                                aria-label={`Delete ${layer.name}`}
+                                title="Delete layer"
+                                className="m3-motion w-6 h-6 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24] cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Opacity & Parallax Controls */}
+                          <div className="space-y-2 pt-1.5 border-t border-white/8">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] text-[#9CA4BA] w-12 shrink-0">
+                                Opacity
+                              </span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={Math.round(layer.opacity * 100)}
+                                onChange={(e) =>
+                                  handleLayerOpacityChange(layer.id, Number(e.target.value) / 100)
+                                }
+                                aria-label={`${layer.name} opacity`}
+                                className="m3-slider flex-1"
+                              />
+                              <span className="w-8 text-right font-mono tabular-nums text-[10px] text-[#DAE2F9]">
+                                {Math.round(layer.opacity * 100)}%
+                              </span>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-[10px] text-[#9CA4BA]">Parallax</span>
+                                <div className="flex items-center gap-1">
+                                  {[
+                                    { label: '0×', val: 0 },
+                                    { label: '0.5×', val: 0.5 },
+                                    { label: '1×', val: 1 },
+                                    { label: '1.2×', val: 1.2 },
+                                  ].map((preset) => {
+                                    const activePreset =
+                                      Math.abs(px - preset.val) < 0.02 &&
+                                      Math.abs(py - preset.val) < 0.02;
+                                    return (
+                                      <button
+                                        key={preset.label}
+                                        type="button"
+                                        onClick={() =>
+                                          handleLayerParallaxChange(layer.id, 'both', preset.val)
+                                        }
+                                        className={`m3-motion h-5 px-2 rounded-full text-[9px] font-mono tabular-nums cursor-pointer ${
+                                          activePreset
+                                            ? 'bg-[#244075] text-[#D6E3FF] font-semibold'
+                                            : 'bg-[#11131A] text-[#9CA4BA] hover:text-white'
+                                        }`}
+                                      >
+                                        {preset.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <label className="flex items-center gap-1 bg-[#11131A] border border-white/10 rounded-xl px-2 h-7">
+                                  <span className="text-[10px] text-[#9CA4BA]">X</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={3}
+                                    step={0.1}
+                                    value={px}
+                                    onChange={(e) =>
+                                      handleLayerParallaxChange(
+                                        layer.id,
+                                        'parallaxX',
+                                        parseFloat(e.target.value)
+                                      )
+                                    }
+                                    aria-label={`${layer.name} parallax X`}
+                                    className="w-full bg-transparent text-[11px] font-mono tabular-nums text-[#E4E6F0] text-right focus:outline-none"
+                                  />
+                                </label>
+                                <label className="flex items-center gap-1 bg-[#11131A] border border-white/10 rounded-xl px-2 h-7">
+                                  <span className="text-[10px] text-[#9CA4BA]">Y</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={3}
+                                    step={0.1}
+                                    value={py}
+                                    onChange={(e) =>
+                                      handleLayerParallaxChange(
+                                        layer.id,
+                                        'parallaxY',
+                                        parseFloat(e.target.value)
+                                      )
+                                    }
+                                    aria-label={`${layer.name} parallax Y`}
+                                    className="w-full bg-transparent text-[11px] font-mono tabular-nums text-[#E4E6F0] text-right focus:outline-none"
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Unfolded Objects Inside Selected Layer */}
+                          <div className="space-y-1.5 pt-2 border-t border-white/8">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-[10px] font-semibold text-[#C4C9DB]">
+                                Objects in Layer
+                              </span>
+                              {stats.totalCount > 0 && stats.nonBlockCount < stats.totalCount && (
+                                <div className="inline-flex items-center bg-[#11131A] ring-1 ring-white/8 rounded-full p-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setLayerItemsMode('items')}
+                                    className={`px-2 py-0.5 text-[9px] font-semibold rounded-full cursor-pointer ${
+                                      layerItemsMode === 'items'
+                                        ? 'bg-[#244075] text-[#D6E3FF]'
+                                        : 'text-[#9CA4BA] hover:text-white'
+                                    }`}
+                                  >
+                                    Items ({stats.nonBlockCount})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setLayerItemsMode('all')}
+                                    className={`px-2 py-0.5 text-[9px] font-semibold rounded-full cursor-pointer ${
+                                      layerItemsMode === 'all'
+                                        ? 'bg-[#244075] text-[#D6E3FF]'
+                                        : 'text-[#9CA4BA] hover:text-white'
+                                    }`}
+                                  >
+                                    All ({stats.totalCount})
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {stats.totalCount > 4 && (
+                              <div className="relative">
+                                <Search
+                                  className="w-3 h-3 text-[#9CA4BA] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                  aria-hidden="true"
+                                />
+                                <input
+                                  type="search"
+                                  value={layerSearch}
+                                  onChange={(e) => setLayerSearch(e.target.value)}
+                                  placeholder={`Filter in ${layer.name}...`}
+                                  className="w-full h-7 pl-7 pr-2.5 bg-[#11131A] border border-white/10 rounded-full text-[11px] text-[#E4E6F0] placeholder:text-[#7E869B] focus:outline-none focus:border-[#A8C7FA]"
+                                />
+                              </div>
+                            )}
+
+                            {filteredLayerObjects.length === 0 ? (
+                              <p className="text-[10px] text-[#9CA4BA] py-1">
+                                {stats.totalCount === 0
+                                  ? 'No objects placed on this layer yet.'
+                                  : 'No matching objects on this layer.'}
+                              </p>
+                            ) : (
+                              <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+                                {filteredLayerObjects.map(({ placement, resolved }) => {
+                                  const isSel = selectedPlacementId === placement.id;
+                                  const isMain = map.mainActorPlacementId === placement.id;
+                                  const objMeta = getObjectTypeMeta(resolved.objectType);
+                                  return (
+                                    <div
+                                      key={placement.id}
+                                      className={`m3-motion rounded-xl px-2 py-1.5 flex items-center justify-between gap-1.5 ${
+                                        isSel
+                                          ? 'bg-[#244075]/75 ring-1 ring-[#A8C7FA]'
+                                          : 'bg-[#11131A] ring-1 ring-white/6 hover:bg-[#1E222E]'
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => focusPlacementOnMap(placement, true)}
+                                        className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                                      >
+                                        <div className="w-6 h-6 rounded-lg bg-[#1B1F2A] flex items-center justify-center shrink-0 p-0.5">
+                                          {resolved.sprite ? (
+                                            <img
+                                              src={resolved.sprite.dataUrl}
+                                              alt={resolved.name}
+                                              referrerPolicy="no-referrer"
+                                              className={`w-full h-full object-contain ${
+                                                textureFilter === 'nearest'
+                                                  ? '[image-rendering:pixelated]'
+                                                  : ''
+                                              }`}
+                                            />
+                                          ) : (
+                                            <ObjectTypeGlyph
+                                              type={resolved.objectType}
+                                              className="w-3.5 h-3.5 text-[#9CA4BA]"
+                                            />
+                                          )}
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                          <div className="text-[11px] font-medium text-[#E4E6F0] truncate">
+                                            {resolved.name}
+                                          </div>
+                                          <div className="text-[9px] text-[#9CA4BA] truncate">
+                                            {objMeta.label}
+                                            {isMain ? ' · MAIN' : ''}
+                                          </div>
+                                        </div>
+                                      </button>
+
+                                      <div className="flex items-center gap-0.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => focusPlacementOnMap(placement, true)}
+                                          title="Focus on map"
+                                          aria-label={`Focus ${resolved.name}`}
+                                          className="w-6 h-6 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
+                                        >
+                                          <LocateFixed className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => deletePlacementById(placement.id)}
+                                          title="Delete from map"
+                                          aria-label={`Delete ${resolved.name}`}
+                                          className="w-6 h-6 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24] cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+          )}
+
+          {/* Interactive Anchor / Static Camera Pick Prompt */}
+          {(tool === 'anchor-main-actor' || tool === 'pick-camera-center') && !lockedNotice && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-15 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 bg-[#232836]/95 backdrop-blur-md ring-1 ring-white/12 rounded-full text-xs font-medium text-[#E4E6F0] shadow-xl"
+            >
+              {tool === 'anchor-main-actor' ? (
+                <>
+                  <span className="px-2 py-0.5 rounded-full bg-[#244075] text-[#D6E3FF] text-[9px] font-semibold tracking-wider uppercase leading-none shrink-0">
+                    MAIN
+                  </span>
+                  <span>Click any object on the map to anchor the Main Actor</span>
+                </>
+              ) : (
+                <>
+                  <Crosshair className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" aria-hidden="true" />
+                  <span>Click anywhere on the map to set the Static Camera center</span>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setTool('select')}
+                className="ml-1 px-2.5 py-0.5 rounded-full bg-[#303749] hover:bg-[#3B445A] text-[10px] font-semibold text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {/* Locked Layer Notice */}
+          {lockedNotice && (
+            <div className="absolute top-15 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3.5 py-1.5 bg-[#5C1E24]/95 backdrop-blur-md ring-1 ring-[#FFB4AB]/30 rounded-full text-xs font-medium text-[#FFDAD6] pointer-events-none shadow-xl">
+              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{lockedNotice}</span>
+            </div>
+          )}
+
+          {/* Floating Bottom Corner Strip above Bottom Sheet (Layer trigger + Selected quick actions + Grid/Free & Eraser) */}
+          <div className="absolute bottom-3 inset-x-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
+            {/* Bottom-Left: Active Layer Trigger Pill */}
+            <div onPointerDown={(e) => e.stopPropagation()} className="pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => setShowLayersPanel((v) => !v)}
+                className={`m3-motion m3-press h-9 px-3.5 inline-flex items-center gap-2 rounded-full backdrop-blur-md ring-1 shadow-lg text-xs font-semibold cursor-pointer ${
+                  showLayersPanel
+                    ? 'bg-[#244075] ring-[#A8C7FA]/50 text-[#D6E3FF]'
+                    : 'bg-[#1E222E]/92 hover:bg-[#282E3E] ring-white/12 text-[#E4E6F0]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" aria-hidden="true" />
+                <span className="max-w-[100px] truncate">{activeLayer?.name ?? 'Layer 1'}</span>
+                <span className="font-mono tabular-nums text-[10px] text-[#9CA4BA]">
+                  {map.layers.length}
+                </span>
+              </button>
+            </div>
+
+            {/* Bottom-Center: Selected Object Quick-Action Bar (Builda-inspired) */}
+            {selectedPlacement && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto flex items-center gap-1 p-1 bg-[#1E222E]/95 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-2xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => deletePlacementById(selectedPlacement.id)}
+                  title="Delete selected object"
+                  aria-label="Delete selected object"
+                  className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full bg-[#5C1E24]/70 hover:bg-[#70262D] text-[#FFDAD6] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSnapToGrid((v) => !v)}
+                  title={snapToGrid ? 'Grid Snap (click for Free)' : 'Free Move (click for Grid Snap)'}
+                  className={`m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                    snapToGrid
+                      ? 'bg-[#244075] text-[#D6E3FF]'
+                      : 'bg-[#262B3A] text-[#C4C9DB] hover:text-white'
+                  }`}
+                >
+                  {snapToGrid ? (
+                    <Magnet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Move className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">{snapToGrid ? 'Grid' : 'Free'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDuplicateSelectedPlacement}
+                  title="Duplicate selected object"
+                  aria-label="Duplicate selected object"
+                  className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => focusPlacementOnMap(selectedPlacement, true)}
+                  title="Center view on object"
+                  aria-label="Center view on object"
+                  className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <LocateFixed className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlacementId(null)}
+                  title="Done editing"
+                  aria-label="Done editing"
+                  className="m3-motion m3-press h-8 px-3 inline-flex items-center gap-1 rounded-full bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-[11px] font-semibold cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Done</span>
+                </button>
+              </div>
+            )}
+
+            {/* Bottom-Right: Placement Mode (Grid|Free), Stamp & Eraser */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto flex items-center gap-1.5"
+            >
+              {!selectedPlacement && (
+                <div
+                  className="flex items-center bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full p-0.5 shadow-lg"
+                  title="Movement mode for non-blocks"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSnapToGrid(true)}
+                    className={`m3-motion inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                      snapToGrid
+                        ? 'bg-[#244075] text-[#D6E3FF]'
+                        : 'text-[#9CA4BA] hover:text-white'
+                    }`}
+                  >
+                    <Magnet className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="hidden sm:inline">Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSnapToGrid(false)}
+                    className={`m3-motion inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                      !snapToGrid
+                        ? 'bg-[#244075] text-[#D6E3FF]'
+                        : 'text-[#9CA4BA] hover:text-white'
+                    }`}
+                  >
+                    <Move className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="hidden sm:inline">Free</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-0.5 p-1 bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
+                      const first = universalAssets.find((a) => a.kind === 'object');
+                      if (first) setSelectedObjectId(first.id);
+                    }
+                    setTool('place');
+                    setSelectedPlacementId(null);
+                    setBottomDockCollapsed(false);
+                  }}
+                  title={activeObject ? `Place ${activeObject.name}` : 'Place Object'}
+                  aria-label="Place object"
+                  className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
+                    tool === 'place'
+                      ? 'bg-[#A8C7FA] text-[#062E6F]'
+                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <Stamp className="w-3.5 h-3.5 shrink-0" />
+                  {activeObject && tool === 'place' && (
+                    <span className="text-[11px] font-semibold max-w-[78px] truncate hidden sm:inline">
+                      {activeObject.name}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTool((prev) => (prev === 'erase' ? 'select' : 'erase'))}
+                  title="Erase on active layer"
+                  aria-label="Erase"
+                  className={`m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                    tool === 'erase'
+                      ? 'bg-[#5C1E24] text-[#FFDAD6] ring-1 ring-[#FFB4AB]/40'
+                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <Eraser className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      {/* Bottom Sheet: Builda-inspired Material 3 Shelf or Selected Object Inspector */}
+      <section
+        aria-label={selectedPlacement ? 'Selected Object Properties' : 'Global Objects'}
+        className={`shrink-0 bg-[#171A23] ring-1 ring-white/10 rounded-t-[28px] z-20 flex flex-col overflow-hidden shadow-2xl ${
+          selectedPlacement
+            ? isInspectorExpanded
+              ? 'h-88 sm:h-[28rem]'
+              : 'h-68 sm:h-76'
+            : bottomDockCollapsed
+            ? 'h-12'
+            : 'h-48 sm:h-52'
+        }`}
+      >
+        {selectedPlacement ? (
+          (() => {
+            const resolved = resolvePlacementProps(
+              selectedPlacement,
+              objectsById,
+              universalAssets
+            );
+            const scopeLabel = !resolved.hasGlobal
+              ? 'Local'
+              : resolved.isOverridden
+              ? 'Modified'
+              : 'Global';
+            return (
               <PlacementInspectorPanel
                 mode="instance"
+                layout="horizontal"
                 activeTab={inspectorTab}
                 onChangeTab={setInspectorTab}
                 activeCollider={activeCollider}
@@ -3386,7 +3956,8 @@ export function MapGridCanvas({
                   })
                 }
                 characterConfig={
-                  resolved.characterConfig ?? normalizeCharacterConfig(undefined)
+                  resolved.characterConfig ??
+                  normalizeCharacterConfig(undefined, resolved.objectType)
                 }
                 onChangeCharacterConfig={(nextChar) =>
                   updateSelectedPlacementFields({ characterConfig: nextChar })
@@ -3403,10 +3974,56 @@ export function MapGridCanvas({
                 onChangeScripts={(nextScripts) =>
                   updateSelectedPlacementFields({ scripts: nextScripts })
                 }
+                localAttributes={resolved.localAttributes}
+                onChangeLocalAttributes={(nextLocalAttrs) =>
+                  updateSelectedPlacementFields({ localAttributes: nextLocalAttrs })
+                }
                 animations={resolved.animations}
                 onChangeAnimations={(nextAnims) =>
                   updateSelectedPlacementFields({ animations: nextAnims })
                 }
+                description={resolved.description}
+                onChangeDescription={(nextDescription) =>
+                  updateSelectedPlacementFields({ description: nextDescription })
+                }
+                tintColor={resolved.tintColor}
+                onChangeTintColor={(nextTint) =>
+                  updateSelectedPlacementFields({ tintColor: nextTint })
+                }
+                opacity={resolved.opacity}
+                onChangeOpacity={(nextOpacity) =>
+                  updateSelectedPlacementFields({ opacity: nextOpacity })
+                }
+                textureFit={resolved.textureFit}
+                onChangeTextureFit={(nextFit) =>
+                  updateSelectedPlacementFields({ textureFit: nextFit })
+                }
+                team={resolved.team}
+                onChangeTeam={(nextTeam) =>
+                  updateSelectedPlacementFields({ team: nextTeam })
+                }
+                teams={teams}
+                onCreateTeam={handleCreateTeam}
+                enabled={resolved.enabled}
+                onChangeEnabled={(nextEnabled) =>
+                  updateSelectedPlacementFields({ enabled: nextEnabled })
+                }
+                blockBullets={resolved.blockBullets}
+                onChangeBlockBullets={(nextBlockBullets) =>
+                  updateSelectedPlacementFields({ blockBullets: nextBlockBullets })
+                }
+                childObjects={resolved.childObjects}
+                onChangeChildObjects={(nextChildObjects) =>
+                  updateSelectedPlacementFields({ childObjects: nextChildObjects })
+                }
+                components={resolved.components}
+                onChangeComponents={(nextComponents) =>
+                  updateSelectedPlacementFields({ components: nextComponents })
+                }
+                customComponents={customComponents}
+                onSaveCustomComponent={onSaveCustomComponent}
+                variables={variables}
+                variableTables={variableTables}
                 allAssets={universalAssets}
                 textureFilter={textureFilter}
                 onSaveAsset={onSaveAsset}
@@ -3435,6 +4052,9 @@ export function MapGridCanvas({
                   handleSetPlacementDimensions(selectedPlacement.id, w, h)
                 }
                 onQuickScale={(scale) => handleResizeSelectedPlacement(scale)}
+                onFocusInstance={() => focusPlacementOnMap(selectedPlacement, true)}
+                isDockExpanded={isInspectorExpanded}
+                onToggleDockExpanded={() => setIsInspectorExpanded((v) => !v)}
                 onDuplicateInstance={handleDuplicateSelectedPlacement}
                 onDeleteInstance={() => deletePlacementById(selectedPlacement.id)}
                 onClose={() => setSelectedPlacementId(null)}
@@ -3457,10 +4077,236 @@ export function MapGridCanvas({
                   handleUpdatePlacement(selectedPlacement.id, { override: undefined })
                 }
               />
-            </aside>
-          );
-        })()}
-      </div>
+            );
+          })()
+        ) : (
+          <div className="flex flex-col h-full min-h-0">
+            {/* Sheet Drag Handle + Builda Underline Category Tabs */}
+            <div className="pt-1.5 px-4 border-b border-white/8 flex flex-col gap-1 shrink-0">
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setBottomDockCollapsed((v) => !v)}
+                  title={bottomDockCollapsed ? 'Expand shelf' : 'Collapse shelf'}
+                  aria-label={bottomDockCollapsed ? 'Expand shelf' : 'Collapse shelf'}
+                  className="w-10 h-1.5 rounded-full bg-white/20 hover:bg-white/35 transition-colors cursor-pointer"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pb-1 overflow-x-auto">
+                <div className="flex items-center gap-4 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGlobalTab('all');
+                      if (bottomDockCollapsed) setBottomDockCollapsed(false);
+                    }}
+                    className={`m3-motion relative py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      globalTab === 'all'
+                        ? 'text-[#A8C7FA]'
+                        : 'text-[#9CA4BA] hover:text-[#E4E6F0]'
+                    }`}
+                  >
+                    <span>All</span>
+                    {globalTab === 'all' && (
+                      <span className="absolute bottom-0 inset-x-0 h-0.5 rounded-full bg-[#A8C7FA]" />
+                    )}
+                  </button>
+                  {OBJECT_TYPE_OPTIONS.map((opt) => {
+                    const active = globalTab === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setGlobalTab(opt.id);
+                          if (bottomDockCollapsed) setBottomDockCollapsed(false);
+                        }}
+                        className={`m3-motion relative py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'text-[#A8C7FA]'
+                            : 'text-[#9CA4BA] hover:text-[#E4E6F0]'
+                        }`}
+                      >
+                        <span>{opt.pluralLabel}</span>
+                        {active && (
+                          <span className="absolute bottom-0 inset-x-0 h-0.5 rounded-full bg-[#A8C7FA]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="relative w-32 sm:w-44">
+                    <Search
+                      className="w-3.5 h-3.5 text-[#9CA4BA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={globalSearch}
+                      onChange={(e) => setGlobalSearch(e.target.value)}
+                      placeholder={`Filter ${globalTab === 'all' ? 'objects' : activeGlobalMeta.pluralLabel.toLowerCase()}...`}
+                      className="w-full h-7 pl-8 pr-2.5 bg-[#11131A] border border-white/10 rounded-full text-[11px] text-[#E4E6F0] placeholder:text-[#7E869B] focus:outline-none focus:border-[#A8C7FA]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setBottomDockCollapsed((v) => !v)}
+                    title={bottomDockCollapsed ? 'Expand Objects Shelf' : 'Collapse Objects Shelf'}
+                    aria-label={bottomDockCollapsed ? 'Expand Objects Shelf' : 'Collapse Objects Shelf'}
+                    className="m3-motion w-7 h-7 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer shrink-0"
+                  >
+                    {bottomDockCollapsed ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Horizontal Object Tiles Strip with Leading Builda '+' Tile */}
+            {!bottomDockCollapsed && (
+              <div
+                ref={globalScrollRef}
+                onWheel={(e) => {
+                  const el = globalScrollRef.current;
+                  if (!el || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+                  if (el.scrollWidth > el.clientWidth) {
+                    e.preventDefault();
+                    el.scrollLeft += e.deltaY;
+                  }
+                }}
+                className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden px-4 py-2.5 flex items-center gap-2.5"
+              >
+                {/* Builda-style Leading '+' Create Tile */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setObjectModalState({
+                      open: true,
+                      initialType: activeGlobalCreateType,
+                      editingObject: null,
+                    })
+                  }
+                  title={`New ${activeGlobalMeta.label}`}
+                  className="m3-motion m3-press w-22 h-24 sm:w-24 sm:h-26 shrink-0 rounded-2xl bg-[#244075]/65 hover:bg-[#2E5090] ring-1 ring-[#A8C7FA]/45 flex flex-col items-center justify-center gap-1.5 text-[#D6E3FF] cursor-pointer"
+                >
+                  <Plus className="w-6 h-6" aria-hidden="true" />
+                  <span className="text-[10px] font-semibold">New {activeGlobalMeta.label}</span>
+                </button>
+
+                {globalFilteredObjects.length === 0 ? (
+                  <div className="flex-1 h-24 sm:h-26 flex items-center justify-center ring-1 ring-white/8 bg-[#1E222E] rounded-2xl px-4 text-center">
+                    <span className="text-xs text-[#9CA4BA]">
+                      {globalTab === 'all'
+                        ? 'No global objects yet. Click + to create one.'
+                        : `No global ${activeGlobalMeta.pluralLabel.toLowerCase()} yet.`}
+                    </span>
+                  </div>
+                ) : (
+                  globalFilteredObjects.map((obj) => {
+                    const sprite = resolveObjectSprite(obj, universalAssets);
+                    const isSelected = selectedObjectId === obj.id && tool === 'place';
+                    const objMeta = getObjectTypeMeta(obj.objectType);
+                    const tileTooltip =
+                      obj.objectType === 'character' || obj.objectType === 'prop'
+                        ? `${obj.name} · ${formatCharacterSummary(obj.characterConfig, obj.objectType)}`
+                        : `${obj.name} · ${objMeta.label}`;
+
+                    return (
+                      <div
+                        key={obj.id}
+                        title={tileTooltip}
+                        className={`m3-motion group relative w-22 h-24 sm:w-24 sm:h-26 shrink-0 rounded-2xl overflow-hidden ${
+                          isSelected
+                            ? 'bg-[#244075]/80 ring-2 ring-[#A8C7FA]'
+                            : 'bg-[#1E222E] ring-1 ring-white/8 hover:bg-[#252A38]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSelected) {
+                              setTool('select');
+                            } else {
+                              setSelectedObjectId(obj.id);
+                              setSelectedPlacementId(null);
+                              setTool('place');
+                            }
+                          }}
+                          className="w-full h-full flex items-center justify-center p-2 pb-6 bg-[#13161E]/70 cursor-pointer"
+                        >
+                          {sprite ? (
+                            <img
+                              src={sprite.dataUrl}
+                              alt={obj.name}
+                              referrerPolicy="no-referrer"
+                              className={`max-w-full max-h-full object-contain ${
+                                textureFilter === 'nearest'
+                                  ? '[image-rendering:pixelated]'
+                                  : ''
+                              }`}
+                            />
+                          ) : (
+                            <ObjectTypeGlyph
+                              type={obj.objectType}
+                              className="w-7 h-7 text-[#9CA4BA]"
+                            />
+                          )}
+                        </button>
+
+                        {/* Bottom Name Strip */}
+                        <div className="absolute inset-x-0 bottom-0 h-6 px-2 pr-7 bg-[#0B0D12]/80 backdrop-blur-xs flex items-center pointer-events-none">
+                          <span className="text-[10px] font-medium text-[#E4E6F0] truncate">
+                            {obj.name}
+                          </span>
+                        </div>
+
+                        {/* Bottom-Right Edit Badge (Builda-inspired blue gear/edit pill) */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setObjectModalState({
+                              open: true,
+                              initialType: obj.objectType ?? activeGlobalCreateType,
+                              editingObject: obj,
+                            });
+                          }}
+                          aria-label={`Edit ${obj.name}`}
+                          title="Edit global object"
+                          className="m3-motion absolute bottom-1 right-1 w-5 h-5 flex items-center justify-center rounded-lg bg-[#244075] hover:bg-[#33579B] text-[#D6E3FF] shadow cursor-pointer"
+                        >
+                          <Settings className="w-2.5 h-2.5" aria-hidden="true" />
+                        </button>
+
+                        {/* Top-Right Hover Delete Button */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteGlobalObject(obj.id);
+                          }}
+                          aria-label={`Delete ${obj.name}`}
+                          title="Delete global object"
+                          className="m3-motion opacity-0 group-hover:opacity-100 focus:opacity-100 absolute top-1 right-1 w-5 h-5 inline-flex items-center justify-center rounded-full bg-[#171A23]/85 text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24] cursor-pointer"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       <ObjectMapEditor
         isOpen={objectModalState.open}
@@ -3468,6 +4314,12 @@ export function MapGridCanvas({
         editingObject={objectModalState.editingObject}
         allAssets={universalAssets}
         textureFilter={textureFilter}
+        customComponents={customComponents}
+        onSaveCustomComponent={onSaveCustomComponent}
+        variables={variables}
+        variableTables={variableTables}
+        teams={teams}
+        onCreateTeam={handleCreateTeam}
         onClose={() =>
           setObjectModalState({
             open: false,
@@ -3478,11 +4330,11 @@ export function MapGridCanvas({
         onSaveAsset={onSaveAsset}
         onDeleteAsset={handleDeleteGlobalObject}
         onSavedObject={(savedObj) => {
-          if (savedObj.objectType) setToolboxTab(savedObj.objectType);
-          setToolboxScope('global');
+          if (savedObj.objectType) setGlobalTab(savedObj.objectType);
           setSelectedObjectId(savedObj.id);
+          setSelectedPlacementId(null);
+          setBottomDockCollapsed(false);
           setTool('place');
-          setShowToolbox(true);
         }}
       />
     </div>

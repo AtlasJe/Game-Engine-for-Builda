@@ -1,136 +1,191 @@
 import type {
   AnimationClip,
   AnimationFrame,
-  CharacterAnimationState,
+  NamedAnimationClip,
   ObjectAnimationsConfig,
-  ObjectAssetType,
+  ObjectType,
   OnionSkinConfig,
 } from '../types/asset';
-
-export const CHARACTER_ANIMATION_STATES: {
-  id: CharacterAnimationState;
-  label: string;
-}[] = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'move', label: 'Move' },
-  { id: 'jump', label: 'Jump' },
-  { id: 'fall', label: 'Fall' },
-];
 
 export const DEFAULT_ONION_SKIN: OnionSkinConfig = {
   enabled: false,
   prevFrames: 1,
   nextFrames: 1,
-  opacity: 0.3,
+  opacity: 0.35,
 };
 
-export function createDefaultAnimationClip(fps = 8): AnimationClip {
+export function normalizeOnionSkin(
+  raw: Partial<OnionSkinConfig> | boolean | undefined
+): OnionSkinConfig {
+  if (typeof raw === 'boolean') {
+    return { ...DEFAULT_ONION_SKIN, enabled: raw };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_ONION_SKIN };
+  }
+  return {
+    enabled: Boolean(raw.enabled),
+    prevFrames:
+      typeof raw.prevFrames === 'number' && Number.isFinite(raw.prevFrames)
+        ? Math.max(0, Math.min(3, Math.round(raw.prevFrames)))
+        : 1,
+    nextFrames:
+      typeof raw.nextFrames === 'number' && Number.isFinite(raw.nextFrames)
+        ? Math.max(0, Math.min(3, Math.round(raw.nextFrames)))
+        : 1,
+    opacity:
+      typeof raw.opacity === 'number' && Number.isFinite(raw.opacity)
+        ? Math.max(0.05, Math.min(0.85, raw.opacity))
+        : 0.35,
+  };
+}
+
+export function createDefaultAnimationClip(fps = 8, loop = true): AnimationClip {
   return {
     frames: [],
-    fps,
-    loop: true,
+    fps: Math.max(1, Math.min(30, Math.round(fps))),
+    loop,
     onionSkin: { ...DEFAULT_ONION_SKIN },
   };
 }
 
-export function normalizeOnionSkinConfig(raw?: Partial<OnionSkinConfig> | null): OnionSkinConfig {
-  const prevFrames =
-    typeof raw?.prevFrames === 'number' && Number.isFinite(raw.prevFrames)
-      ? Math.max(0, Math.min(4, Math.round(raw.prevFrames)))
-      : DEFAULT_ONION_SKIN.prevFrames;
-  const nextFrames =
-    typeof raw?.nextFrames === 'number' && Number.isFinite(raw.nextFrames)
-      ? Math.max(0, Math.min(4, Math.round(raw.nextFrames)))
-      : DEFAULT_ONION_SKIN.nextFrames;
-  const opacity =
-    typeof raw?.opacity === 'number' && Number.isFinite(raw.opacity)
-      ? Math.max(0.1, Math.min(0.8, Number(raw.opacity.toFixed(2))))
-      : DEFAULT_ONION_SKIN.opacity;
+export function createNamedAnimationClip(
+  name: string,
+  fps = 8,
+  loop = true
+): NamedAnimationClip {
   return {
-    enabled: Boolean(raw?.enabled),
-    prevFrames,
-    nextFrames,
-    opacity,
+    id: `anim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: name.trim() || 'Animación',
+    frames: [],
+    fps: Math.max(1, Math.min(30, Math.round(fps))),
+    loop,
+    onionSkin: { ...DEFAULT_ONION_SKIN },
   };
 }
 
-export function normalizeAnimationClip(raw?: Partial<AnimationClip> | null): AnimationClip {
-  const frames: AnimationFrame[] = Array.isArray(raw?.frames)
-    ? raw.frames
-        .filter((f) => f && typeof f === 'object' && typeof f.spriteAssetId === 'string' && f.spriteAssetId)
-        .map((f, idx) => ({
-          id: String(f.id || `frm-${idx}-${Date.now()}`),
+export function normalizeAnimationClip(
+  clip: Partial<AnimationClip> | undefined,
+  defaultFps = 8,
+  defaultLoop = true
+): AnimationClip {
+  const frames: AnimationFrame[] = Array.isArray(clip?.frames)
+    ? clip.frames
+        .filter((f) => f && typeof f.spriteAssetId === 'string' && f.spriteAssetId.length > 0)
+        .map((f) => ({
+          id:
+            typeof f.id === 'string' && f.id.trim().length > 0
+              ? f.id
+              : `frame-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           spriteAssetId: f.spriteAssetId,
+          durationMs:
+            typeof f.durationMs === 'number' && Number.isFinite(f.durationMs)
+              ? Math.max(20, Math.min(5000, Math.round(f.durationMs)))
+              : undefined,
         }))
     : [];
-  const fps =
-    typeof raw?.fps === 'number' && Number.isFinite(raw.fps)
-      ? Math.max(1, Math.min(30, Math.round(raw.fps)))
-      : 8;
+
   return {
     frames,
-    fps,
-    loop: raw?.loop !== false,
-    onionSkin: normalizeOnionSkinConfig(raw?.onionSkin),
+    fps:
+      typeof clip?.fps === 'number' && Number.isFinite(clip.fps)
+        ? Math.max(1, Math.min(30, Math.round(clip.fps)))
+        : defaultFps,
+    loop: typeof clip?.loop === 'boolean' ? clip.loop : defaultLoop,
+    onionSkin: normalizeOnionSkin(clip?.onionSkin),
   };
 }
 
 export function normalizeObjectAnimations(
-  raw?: Partial<ObjectAnimationsConfig> | null,
-  objectType: ObjectAssetType = 'decoration'
+  raw: ObjectAnimationsConfig | undefined,
+  _objectType?: ObjectType
 ): ObjectAnimationsConfig {
-  if (objectType === 'character') {
-    return {
-      idle: normalizeAnimationClip(raw?.idle),
-      move: normalizeAnimationClip(raw?.move),
-      jump: normalizeAnimationClip(raw?.jump),
-      fall: normalizeAnimationClip(raw?.fall),
-    };
+  const clips: NamedAnimationClip[] = [];
+  const seenNames = new Set<string>();
+
+  if (raw && Array.isArray(raw.clips)) {
+    for (const item of raw.clips) {
+      if (!item || typeof item !== 'object') continue;
+      const base = normalizeAnimationClip(item);
+      const rawName =
+        typeof item.name === 'string' && item.name.trim()
+          ? item.name.trim()
+          : 'Animación';
+      let name = rawName;
+      let n = 2;
+      while (seenNames.has(name.toLowerCase())) {
+        name = `${rawName} ${n++}`;
+      }
+      seenNames.add(name.toLowerCase());
+      clips.push({
+        id:
+          typeof item.id === 'string' && item.id.trim().length > 0
+            ? item.id
+            : `anim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        ...base,
+      });
+    }
+  } else if (raw) {
+    const legacyCandidates: { key: keyof ObjectAnimationsConfig; label: string }[] = [
+      { key: 'decoration', label: 'Animación' },
+      { key: 'idle', label: 'Idle' },
+      { key: 'move', label: 'Move' },
+      { key: 'jump', label: 'Jump' },
+      { key: 'fall', label: 'Fall' },
+    ];
+    for (const cand of legacyCandidates) {
+      const legacy = raw[cand.key];
+      if (!legacy || Array.isArray(legacy)) continue;
+      const base = normalizeAnimationClip(legacy);
+      if (base.frames.length === 0) continue;
+      clips.push({
+        id: `anim-migrated-${cand.key}`,
+        name: cand.label,
+        ...base,
+      });
+    }
   }
-  if (objectType === 'decoration') {
-    return {
-      decoration: normalizeAnimationClip(raw?.decoration),
-    };
-  }
-  return {};
+
+  return { clips };
+}
+
+export function getAnimationClipsList(
+  animations: ObjectAnimationsConfig | undefined
+): NamedAnimationClip[] {
+  return normalizeObjectAnimations(animations).clips ?? [];
+}
+
+export function findAnimationClipByName(
+  animations: ObjectAnimationsConfig | undefined,
+  clipName: string
+): NamedAnimationClip | undefined {
+  const target = clipName.trim().toLowerCase();
+  if (!target) return undefined;
+  return getAnimationClipsList(animations).find(
+    (c) => c.name.trim().toLowerCase() === target || c.id === clipName
+  );
 }
 
 export function getTotalAnimationFrameCount(
-  animations?: ObjectAnimationsConfig | null,
-  objectType: ObjectAssetType = 'decoration'
+  animations: ObjectAnimationsConfig | undefined,
+  _objectType?: ObjectType
 ): number {
-  if (!animations) return 0;
-  if (objectType === 'character') {
-    return (
-      (animations.idle?.frames.length ?? 0) +
-      (animations.move?.frames.length ?? 0) +
-      (animations.jump?.frames.length ?? 0) +
-      (animations.fall?.frames.length ?? 0)
-    );
-  }
-  if (objectType === 'decoration') {
-    return animations.decoration?.frames.length ?? 0;
-  }
-  return 0;
+  return getAnimationClipsList(animations).reduce(
+    (sum, clip) => sum + clip.frames.length,
+    0
+  );
 }
 
 export function collectAnimationFrameAssetIds(
-  animations?: ObjectAnimationsConfig | null
+  animations: ObjectAnimationsConfig | undefined
 ): string[] {
   if (!animations) return [];
-  const ids = new Set<string>();
-  const clips = [
-    animations.decoration,
-    animations.idle,
-    animations.move,
-    animations.jump,
-    animations.fall,
-  ];
-  for (const clip of clips) {
-    if (!clip?.frames) continue;
-    for (const frame of clip.frames) {
-      if (frame.spriteAssetId) ids.add(frame.spriteAssetId);
+  const ids: string[] = [];
+  for (const clip of getAnimationClipsList(animations)) {
+    for (const f of clip.frames) {
+      if (f.spriteAssetId) ids.push(f.spriteAssetId);
     }
   }
-  return Array.from(ids);
+  return ids;
 }
