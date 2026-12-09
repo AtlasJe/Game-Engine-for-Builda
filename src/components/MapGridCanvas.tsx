@@ -3269,7 +3269,7 @@ export function MapGridCanvas({
                           >
                             <ObjectTypeGlyph
                               type={resolved.objectType}
-                              className="w-4 h-4 text-[#C4C9DB]"
+                              className="w-4 h-4 text-black"
                             />
                           </div>
                         )}
@@ -3455,7 +3455,7 @@ export function MapGridCanvas({
                     ) : (
                       <ObjectTypeGlyph
                         type={activeObject.objectType}
-                        className="w-4 h-4 text-white"
+                        className="w-4 h-4 text-black"
                       />
                     )}
                   </div>
@@ -5088,7 +5088,7 @@ export function MapGridCanvas({
                           ) : (
                             <ObjectTypeGlyph
                               type={obj.objectType}
-                              className="w-7 h-7 text-[#9CA4BA]"
+                              className="w-7 h-7 text-black"
                             />
                           )}
                         </button>

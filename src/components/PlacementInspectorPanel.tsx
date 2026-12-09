@@ -501,7 +501,7 @@ export function PlacementInspectorPanel({
               }`}
             />
           ) : (
-            <ObjectTypeGlyph type={objectType} className="w-4 h-4 text-[#A8C7FA]" />
+            <ObjectTypeGlyph type={objectType} className="w-4 h-4 text-black" />
           )}
         </button>
 
@@ -689,7 +689,7 @@ export function PlacementInspectorPanel({
               }`}
             />
           ) : (
-            <ObjectTypeGlyph type={objectType} className="w-5 h-5 text-[#A8C7FA]" />
+            <ObjectTypeGlyph type={objectType} className="w-5 h-5 text-black" />
           )}
         </button>
 

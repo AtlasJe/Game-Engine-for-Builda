@@ -3,7 +3,7 @@ import type { ObjectAssetType } from '../types/asset';
 
 export function ObjectTypeGlyph({
   type,
-  className = 'w-5 h-5',
+  className = 'w-5 h-5 text-black',
 }: {
   type?: ObjectAssetType;
   className?: string;

@@ -713,7 +713,7 @@ export function ObjectMapEditor({
                 )
               ) : (
                 <div className="w-full h-full bg-[#1E222E]/85 ring-1 ring-white/15 flex items-center justify-center pointer-events-none">
-                  <ObjectTypeGlyph type={objectType} className="w-6 h-6 text-[#C4C9DB]" />
+                  <ObjectTypeGlyph type={objectType} className="w-6 h-6 text-black" />
                 </div>
               )}
               {tintColor && tintColor.toUpperCase() !== '#FFFFFF' && (

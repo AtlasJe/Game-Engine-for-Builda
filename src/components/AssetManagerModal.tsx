@@ -845,7 +845,7 @@ export function AssetManagerModal({
                     ) : (
                       <ObjectTypeGlyph
                         type={obj.objectType}
-                        className="relative z-10 w-8 h-8 text-[#747B90]"
+                        className="relative z-10 w-8 h-8 text-black"
                       />
                     )}
                   </button>

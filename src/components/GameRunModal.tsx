@@ -2100,7 +2100,7 @@ export function GameRunModal({
                             >
                               <ObjectTypeGlyph
                                 type={ent.objectType}
-                                className="w-4 h-4 text-[#D1D5DB]"
+                                className="w-4 h-4 text-black"
                               />
                             </div>
                           )}

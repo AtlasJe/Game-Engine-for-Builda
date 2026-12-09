@@ -1111,9 +1111,6 @@ export default function App() {
               <span className="font-display text-base font-bold tracking-tight text-[#E4E6F0] whitespace-nowrap">
                 Aether
               </span>
-              <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[#244075] text-[#D6E3FF] border border-[#A8C7FA]/30">
-                Studio
-              </span>
             </div>
 
             <span className="hidden xs:inline sm:inline text-xs text-[#9CA4BA] whitespace-nowrap shrink-0">
@@ -1267,28 +1264,30 @@ export default function App() {
               </div>
             )}
 
-            {/* Aether Studio Hero Banner */}
-            <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 pt-3 pb-1">
-              <div className="relative w-full rounded-2xl overflow-hidden border border-white/10 shadow-lg bg-[#0F1117] group">
-                <img
-                  src="/assets/aistudio/banner_892a3da0.jpg"
-                  alt="Aether Game Engine"
-                  className="w-full h-28 xs:h-36 sm:h-48 md:h-56 object-cover object-center transform transition-transform duration-500 ease-out group-hover:scale-[1.01]"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0e1017] via-[#0e1017]/40 to-transparent pointer-events-none" />
-                <div className="absolute bottom-3 left-4 sm:bottom-4 sm:left-6 flex items-baseline gap-2.5">
-                  <h1 className="font-display text-lg sm:text-2xl font-bold tracking-tight text-white drop-shadow-md">
-                    Aether
-                  </h1>
-                  <span className="text-xs sm:text-sm font-medium text-[#A8C7FA] drop-shadow">
-                    Game Studio &amp; Engine
-                  </span>
-                </div>
-              </div>
-            </div>
+
 
             <div className="flex-1 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row min-h-0 p-4 sm:p-5 gap-4">
-              <main className="flex-1 min-w-0 overflow-y-auto">
+              <main className="flex-1 min-w-0 overflow-y-auto space-y-4">
+                {/* GDevelop-Style In-Page Dashboard Hero Card with Image Background */}
+                <div className="relative w-full rounded-3xl overflow-hidden shadow-xl p-6 sm:p-10 flex flex-col justify-end gap-3 shrink-0 min-h-[220px] sm:min-h-[260px]">
+                  <img
+                    src="/banner.jpg"
+                    alt="Aether Studio Banner"
+                    className="absolute inset-0 w-full h-full object-cover object-center"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#11131A]/95 via-[#11131A]/65 to-transparent pointer-events-none" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#11131A] via-transparent to-transparent pointer-events-none" />
+
+                  <div className="relative z-10 max-w-xl space-y-2">
+                    <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-white leading-tight drop-shadow-md">
+                      Crea, anima y programa tus propios juegos en 2D
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#DAE2F9] leading-relaxed drop-shadow">
+                      Diseña mundos interactivos, edita mapas por capas y escribe scripts visuales con total libertad.
+                    </p>
+                  </div>
+                </div>
+
                 {projects.length === 0 ? (
                   <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] border border-white/8 text-center space-y-3">
                     <p className="font-display text-base font-semibold text-[#E4E6F0]">
