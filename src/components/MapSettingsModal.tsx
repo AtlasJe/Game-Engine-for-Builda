@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   ChevronDown,
@@ -36,6 +36,7 @@ import {
 } from '../utils/scripts';
 import { AddComponentModal } from './AddComponentModal';
 import { ScriptEditorModal } from './ScriptEditorModal';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 interface MapSettingsModalProps {
   map: GameMap | null;
@@ -134,6 +135,8 @@ export function MapSettingsModal({
   const [activeScriptId, setActiveScriptId] = useState<string | null>(null);
   const [isAddCompOpen, setIsAddCompOpen] = useState(false);
   const [error, setError] = useState('');
+  const [baselineJson, setBaselineJson] = useState('');
+  const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const boardWidth = map ? (map.gridCols || 20) * (map.gridSize || 32) : 640;
@@ -172,8 +175,49 @@ export function MapSettingsModal({
     setCameraConstrained(map.cameraConstrained !== false);
     setResetOnExit(Boolean(map.resetOnExit));
     setMirrorMode(Boolean(map.mirrorMode));
-    setScripts(normalizeObjectScripts(map.scripts));
-    setComponents(normalizeComponents(map.components));
+    const nextScripts = normalizeObjectScripts(map.scripts);
+    const nextComponents = normalizeComponents(map.components);
+    const nextCameraMode =
+      map.cameraMode === 'static' || map.cameraMode === 'drag' || map.cameraMode === 'follow-main'
+        ? map.cameraMode
+        : 'follow-main';
+    const nextZoom =
+      typeof map.cameraZoom === 'number' && Number.isFinite(map.cameraZoom)
+        ? Math.max(0.25, Math.min(8.0, map.cameraZoom))
+        : 1.0;
+    const nextFocusX =
+      typeof map.cameraFocusX === 'number' && Number.isFinite(map.cameraFocusX)
+        ? Math.round(map.cameraFocusX)
+        : Math.round(bw / 2);
+    const nextFocusY =
+      typeof map.cameraFocusY === 'number' && Number.isFinite(map.cameraFocusY)
+        ? Math.round(map.cameraFocusY)
+        : Math.round(bh / 2);
+    const nextAnchor = map.mainActorPlacementId ?? null;
+    const nextConstrained = map.cameraConstrained !== false;
+    const nextResetOnExit = Boolean(map.resetOnExit);
+    const nextMirrorMode = Boolean(map.mirrorMode);
+
+    setScripts(nextScripts);
+    setComponents(nextComponents);
+    setBaselineJson(
+      JSON.stringify({
+        name: map.name,
+        isStart: map.isStart,
+        backgroundColor: bg,
+        cameraZoom: nextZoom,
+        cameraMode: nextCameraMode,
+        focusX: nextFocusX,
+        focusY: nextFocusY,
+        mainActorPlacementId: nextAnchor,
+        cameraConstrained: nextConstrained,
+        resetOnExit: nextResetOnExit,
+        mirrorMode: nextMirrorMode,
+        scripts: nextScripts,
+        components: nextComponents,
+      })
+    );
+    setShowUnsavedPrompt(false);
     setOpenMapSection(true);
     setOpenCameraSection(true);
     setOpenScriptsSection((map.scripts?.length ?? 0) > 0);
@@ -188,16 +232,59 @@ export function MapSettingsModal({
     return () => window.clearTimeout(timer);
   }, [map]);
 
+  const hasUnsavedChanges = useMemo(() => {
+    if (!map || !baselineJson) return false;
+    return (
+      JSON.stringify({
+        name,
+        isStart,
+        backgroundColor,
+        cameraZoom,
+        cameraMode,
+        focusX,
+        focusY,
+        mainActorPlacementId,
+        cameraConstrained,
+        resetOnExit,
+        mirrorMode,
+        scripts,
+        components,
+      }) !== baselineJson
+    );
+  }, [
+    map,
+    baselineJson,
+    name,
+    isStart,
+    backgroundColor,
+    cameraZoom,
+    cameraMode,
+    focusX,
+    focusY,
+    mainActorPlacementId,
+    cameraConstrained,
+    resetOnExit,
+    mirrorMode,
+    scripts,
+    components,
+  ]);
+
+  const handleAttemptClose = useCallback(() => {
+    if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+    else onClose();
+  }, [hasUnsavedChanges, onClose]);
+
   useEffect(() => {
     if (!map || scriptEditorOpen || isAddCompOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        if (showUnsavedPrompt) setShowUnsavedPrompt(false);
+        else handleAttemptClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [map, scriptEditorOpen, isAddCompOpen, onClose]);
+  }, [map, scriptEditorOpen, isAddCompOpen, showUnsavedPrompt, handleAttemptClose]);
 
   const anchoredObjectInfo = useMemo(() => {
     if (!map || !mainActorPlacementId) return null;
@@ -232,14 +319,13 @@ export function MapSettingsModal({
     setScriptEditorOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const commitMapSettings = (): boolean => {
     const trimmed = name.trim();
     if (!trimmed) {
       setError('Map name is required.');
       setOpenMapSection(true);
       inputRef.current?.focus();
-      return;
+      return false;
     }
     const safeZoom = Number.isFinite(cameraZoom)
       ? Math.max(0.25, Math.min(8.0, Math.round(cameraZoom * 100) / 100))
@@ -270,6 +356,12 @@ export function MapSettingsModal({
       scripts: normalizeObjectScripts(scripts),
       components: normalizeComponents(components),
     });
+    return true;
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    commitMapSettings();
   };
 
   return (
@@ -279,18 +371,18 @@ export function MapSettingsModal({
       aria-modal="true"
       aria-labelledby="map-settings-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleAttemptClose();
       }}
     >
       <div className="w-full max-w-md bg-[#171A23] ring-1 ring-white/10 rounded-[28px] overflow-hidden max-h-[90vh] flex flex-col shadow-2xl">
         {/* Centered Header matching Builda Map Settings */}
         <div className="relative flex items-center justify-center px-5 py-4 bg-[#171A23] border-b border-white/6 shrink-0">
           <h2 id="map-settings-title" className="font-display text-sm font-semibold text-white tracking-tight">
-            Map Settings
+            Map Settings{hasUnsavedChanges ? ' *' : ''}
           </h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleAttemptClose}
             aria-label="Close dialog"
             className="m3-motion m3-press absolute right-3.5 w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer"
           >
@@ -851,6 +943,25 @@ export function MapSettingsModal({
         onAddComponent={(instance) => setComponents((prev) => [...prev, instance])}
         onSaveCustomDefinition={onSaveCustomComponent}
         onClose={() => setIsAddCompOpen(false)}
+      />
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedPrompt}
+        targetLabel={`los ajustes de "${name || map.name}"`}
+        saveLabel="Guardar y cerrar"
+        discardLabel="Salir sin guardar"
+        onSaveAndExit={() => {
+          if (commitMapSettings()) {
+            setShowUnsavedPrompt(false);
+          } else {
+            setShowUnsavedPrompt(false);
+          }
+        }}
+        onDiscard={() => {
+          setShowUnsavedPrompt(false);
+          onClose();
+        }}
+        onCancel={() => setShowUnsavedPrompt(false)}
       />
     </div>
   );

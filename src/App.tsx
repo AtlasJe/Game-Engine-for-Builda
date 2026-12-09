@@ -4,6 +4,7 @@ import {
   Download,
   FolderOpen,
   Lock,
+  Mail,
   Pin,
   Play,
   Plus,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AssetManagerModal } from './components/AssetManagerModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
+import { FeedbackModal } from './components/FeedbackModal';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ProjectSettingsModal } from './components/ProjectSettingsModal';
 import { ProjectThumbnail } from './components/ProjectThumbnail';
@@ -51,6 +53,7 @@ import {
   normalizeHitboxes,
   normalizeLocalAttributes,
 } from './utils/objects';
+import { createProjectBackup } from './utils/projectBackups';
 import {
   downloadProjectExportFile,
   parseImportedProjectText,
@@ -292,15 +295,56 @@ export default function App() {
   const [projectToDelete, setProjectToDelete] = useState<GameProject | null>(null);
   const [universalAssets, setUniversalAssets] = useState<UniversalAsset[]>([]);
   const [isAssetManagerOpen, setIsAssetManagerOpen] = useState(false);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [importNotice, setImportNotice] = useState<{
     kind: 'ok' | 'error';
     text: string;
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     loadUniversalAssets().then(setUniversalAssets);
   }, []);
+
+  useEffect(() => {
+    if (
+      activeProjectId ||
+      isCreateModalOpen ||
+      settingsProjectId ||
+      projectToDelete ||
+      isAssetManagerOpen ||
+      isFeedbackOpen
+    ) {
+      return;
+    }
+    const handleHubKeys = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (e.key === '/' && !isInput) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleHubKeys);
+    return () => window.removeEventListener('keydown', handleHubKeys);
+  }, [
+    activeProjectId,
+    isCreateModalOpen,
+    settingsProjectId,
+    projectToDelete,
+    isAssetManagerOpen,
+    isFeedbackOpen,
+  ]);
 
   useEffect(() => {
     const handleGlobalWheel = (e: WheelEvent) => {
@@ -529,33 +573,40 @@ export default function App() {
       teams?: GameTeam[];
     }
   ) => {
+    const currentProject = projects.find((p) => p.id === projectId);
+    const applyUpdates = (p: GameProject): GameProject => ({
+      ...p,
+      name: updates.name,
+      description: updates.description,
+      textureFilter: updates.textureFilter,
+      orientation: updates.orientation ?? p.orientation ?? 'responsive',
+      logoDataUrl: updates.logoDataUrl,
+      uiLayouts: updates.uiLayouts,
+      activeUiLayoutId: updates.activeUiLayoutId,
+      pcControls: updates.pcControls,
+      mobileControls: updates.mobileControls,
+      ...(updates.variableGroups !== undefined
+        ? { variableGroups: updates.variableGroups }
+        : {}),
+      ...(updates.variables !== undefined ? { variables: updates.variables } : {}),
+      ...(updates.variableTables !== undefined
+        ? { variableTables: updates.variableTables }
+        : {}),
+      ...(updates.teams !== undefined
+        ? { teams: normalizeGameTeams(updates.teams) }
+        : {}),
+    });
+
+    if (currentProject) {
+      void createProjectBackup(applyUpdates(currentProject), universalAssets, {
+        kind: 'auto',
+        label: 'Guardado de ajustes del proyecto',
+        throttleMs: 90_000,
+      });
+    }
+
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              name: updates.name,
-              description: updates.description,
-              textureFilter: updates.textureFilter,
-              orientation: updates.orientation ?? p.orientation ?? 'responsive',
-              logoDataUrl: updates.logoDataUrl,
-              uiLayouts: updates.uiLayouts,
-              activeUiLayoutId: updates.activeUiLayoutId,
-              pcControls: updates.pcControls,
-              mobileControls: updates.mobileControls,
-              ...(updates.variableGroups !== undefined
-                ? { variableGroups: updates.variableGroups }
-                : {}),
-              ...(updates.variables !== undefined ? { variables: updates.variables } : {}),
-              ...(updates.variableTables !== undefined
-                ? { variableTables: updates.variableTables }
-                : {}),
-              ...(updates.teams !== undefined
-                ? { teams: normalizeGameTeams(updates.teams) }
-                : {}),
-            }
-          : p
-      )
+      prev.map((p) => (p.id === projectId ? applyUpdates(p) : p))
     );
     setSettingsProjectId(null);
   };
@@ -754,6 +805,45 @@ export default function App() {
       );
     },
     []
+  );
+
+  const handleRestoreProjectBackup = useCallback(
+    async (
+      projectId: string,
+      restoredProject: GameProject,
+      restoredAssets: UniversalAsset[]
+    ) => {
+      if (restoredAssets.length > 0) {
+        const mergedMap = new Map<string, UniversalAsset>();
+        for (const existing of universalAssets) {
+          mergedMap.set(existing.id, existing);
+        }
+        for (const incoming of restoredAssets) {
+          await saveUniversalAsset(incoming);
+          mergedMap.set(incoming.id, incoming);
+        }
+        setUniversalAssets(
+          Array.from(mergedMap.values()).sort(
+            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          )
+        );
+      }
+      const nowIso = new Date().toISOString();
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === projectId
+            ? {
+                ...restoredProject,
+                id: projectId,
+                pinned: p.pinned,
+                lastOpenedAt: nowIso,
+                updatedAt: nowIso,
+              }
+            : p
+        )
+      );
+    },
+    [universalAssets]
   );
 
   const handleSaveCustomComponent = useCallback(
@@ -1010,49 +1100,78 @@ export default function App() {
             handleUpdateMapData(activeProject.id, mapId, updates)
           }
           onDeleteMap={(mapId) => handleDeleteMap(activeProject.id, mapId)}
+          onRestoreBackup={(restoredProject, restoredAssets) =>
+            handleRestoreProjectBackup(activeProject.id, restoredProject, restoredAssets)
+          }
         />
       ) : (
-        <div className="min-h-screen flex flex-col bg-[#11131A] text-[#E4E6F0]">
-          <header className="h-14 px-5 sm:px-6 bg-[#171A23] border-b border-white/8 flex items-center justify-between gap-8 shrink-0">
+        <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#11131A] text-[#E4E6F0]">
+          <header className="h-14 px-4 sm:px-6 bg-[#171A23] border-b border-white/8 flex items-center justify-between gap-3 sm:gap-6 shrink-0 min-w-0">
             <span className="font-display text-base font-bold tracking-tight text-[#E4E6F0] whitespace-nowrap shrink-0">
               Forja
             </span>
 
-            <span className="text-xs text-[#9CA4BA] whitespace-nowrap">
+            <span className="hidden xs:inline sm:inline text-xs text-[#9CA4BA] whitespace-nowrap shrink-0">
               Projects <span aria-hidden="true">·</span>{' '}
               <span className="font-mono tabular-nums text-[#E4E6F0]">{projects.length}</span>
             </span>
 
-            <button
-              type="button"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="m3-motion m3-press inline-flex items-center gap-2 h-9 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full shadow-sm whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
-            >
-              <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>New Project</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsFeedbackOpen(true)}
+                title="Enviar errores, sugerencias o qué falta a atlas.yt.je@gmail.com"
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3 sm:px-3.5 bg-[#1E222E] hover:bg-[#262B3A] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Sugerencias</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 sm:px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full shadow-sm whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+              >
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>New Project</span>
+              </button>
+            </div>
           </header>
 
-          <div className="flex-1 flex flex-col min-h-0">
-            <div className="px-5 sm:px-6 py-3 bg-[#141720] border-b border-white/6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative w-full sm:w-68">
+          <div className="flex-1 flex flex-col min-h-0 min-w-0">
+            <div className="px-4 sm:px-6 py-3 bg-[#141720] border-b border-white/6 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
+                <div className="relative flex-1 min-w-[160px] max-w-xs">
                   <Search
                     className="w-4 h-4 text-[#9CA4BA] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
-                    type="search"
+                    ref={searchInputRef}
+                    type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter projects..."
+                    placeholder="Filter projects... (/)"
                     aria-label="Filter projects"
-                    className="m3-motion w-full h-9 pl-10 pr-3.5 bg-[#1E222E] hover:bg-[#232836] focus:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] placeholder:text-[#7D859B] focus:outline-none"
+                    className="m3-motion w-full h-9 pl-10 pr-8 bg-[#1E222E] hover:bg-[#232836] focus:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] placeholder:text-[#7D859B] focus:outline-none"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        searchInputRef.current?.focus();
+                      }}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
 
                 <div
-                  className="flex items-center bg-[#1E222E] rounded-full p-1 gap-0.5"
+                  className="flex items-center bg-[#1E222E] rounded-full p-1 gap-0.5 shrink-0"
                   role="group"
                   aria-label="Filter projects"
                 >
@@ -1078,7 +1197,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <input
                   ref={importInputRef}
                   type="file"
@@ -1105,25 +1224,27 @@ export default function App() {
                   <span className="tabular-nums">Assets ({universalAssets.length})</span>
                 </button>
 
-                <label htmlFor="sort-select" className="text-xs text-[#9CA4BA] whitespace-nowrap pl-1">
-                  Sort:
-                </label>
-                <select
-                  id="sort-select"
-                  value={sortOrder}
-                  onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                  className="m3-motion h-9 px-3.5 bg-[#1E222E] hover:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] focus:outline-none cursor-pointer"
-                >
-                  <option value="recent">Last opened</option>
-                  <option value="name">Name</option>
-                </select>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <label htmlFor="sort-select" className="text-xs text-[#9CA4BA] whitespace-nowrap">
+                    Sort:
+                  </label>
+                  <select
+                    id="sort-select"
+                    value={sortOrder}
+                    onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+                    className="m3-motion h-9 px-3 bg-[#1E222E] hover:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] focus:outline-none cursor-pointer"
+                  >
+                    <option value="recent">Last opened</option>
+                    <option value="name">Name</option>
+                  </select>
+                </div>
               </div>
             </div>
 
             {importNotice && (
               <div
                 role={importNotice.kind === 'error' ? 'alert' : 'status'}
-                className={`mx-5 mt-3 px-4 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-xs ${
+                className={`mx-4 sm:mx-6 mt-3 px-4 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-xs ${
                   importNotice.kind === 'error'
                     ? 'bg-[#5C1E24] text-[#FFDAD6]'
                     : 'bg-[#1A3526] text-[#B8F3CD]'
@@ -1141,10 +1262,10 @@ export default function App() {
               </div>
             )}
 
-            <div className="flex-1 flex flex-col lg:flex-row min-h-0 p-4 sm:p-5 gap-4">
-              <main className="flex-1 min-w-0 overflow-y-auto pr-1">
+            <div className="flex-1 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row min-h-0 p-4 sm:p-5 gap-4">
+              <main className="flex-1 min-w-0 overflow-y-auto">
                 {projects.length === 0 ? (
-                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] text-center space-y-3">
+                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] border border-white/8 text-center space-y-3">
                     <p className="font-display text-base font-semibold text-[#E4E6F0]">
                       No saved projects
                     </p>
@@ -1161,7 +1282,7 @@ export default function App() {
                     </button>
                   </div>
                 ) : filteredProjects.length === 0 ? (
-                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] text-center space-y-3">
+                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] border border-white/8 text-center space-y-3">
                     <p className="font-display text-base font-semibold text-[#E4E6F0]">
                       No matches found
                     </p>
@@ -1186,24 +1307,32 @@ export default function App() {
                       return (
                         <li
                           key={project.id}
+                          tabIndex={0}
                           onClick={() => setSelectedProjectId(project.id)}
                           onDoubleClick={() => handleOpenProject(project.id)}
-                          className={`m3-motion px-4 py-3.5 rounded-2xl flex items-center justify-between gap-4 cursor-pointer ${
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleOpenProject(project.id);
+                            }
+                          }}
+                          className={`group m3-motion px-3.5 sm:px-4 py-3 rounded-2xl flex items-center justify-between gap-3 sm:gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA] ${
                             isSelected
-                              ? 'bg-[#262B3A] ring-1 ring-[#A8C7FA]/60 shadow-md'
-                              : 'bg-[#171A23] hover:bg-[#1E222E]'
+                              ? 'bg-[#212736] border border-[#A8C7FA]/45 shadow-md'
+                              : 'bg-[#171A23] border border-white/6 hover:bg-[#1D222F]'
                           }`}
                         >
-                          <div className="flex items-center gap-4 min-w-0">
+                          <div className="flex items-center gap-3.5 min-w-0 flex-1">
                             <ProjectThumbnail
                               textureFilter={project.textureFilter}
                               logoDataUrl={project.logoDataUrl}
+                              projectName={project.name}
                               alt={`${project.name} logo`}
-                              className="w-20 h-12 shrink-0"
+                              className="w-16 h-11 sm:w-20 sm:h-12 shrink-0"
                             />
 
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex items-center gap-2">
+                            <div className="min-w-0 space-y-0.5 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
                                 <span className="font-display text-sm font-semibold text-[#E4E6F0] truncate">
                                   {project.name}
                                 </span>
@@ -1214,6 +1343,12 @@ export default function App() {
                                   />
                                 )}
                               </div>
+
+                              {project.description && (
+                                <p className="text-xs text-[#8891AA] truncate">
+                                  {project.description}
+                                </p>
+                              )}
 
                               <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#9CA4BA]">
                                 <span>{formatTextureFilterLabel(project.textureFilter)}</span>
@@ -1230,9 +1365,23 @@ export default function App() {
                           </div>
 
                           <div
-                            className="flex items-center gap-2 shrink-0"
+                            className="flex items-center gap-1.5 sm:gap-2 shrink-0"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePin(project.id)}
+                              aria-label={project.pinned ? `Unpin ${project.name}` : `Pin ${project.name}`}
+                              title={project.pinned ? 'Unpin' : 'Pin'}
+                              className={`m3-motion m3-press hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA] ${
+                                project.pinned
+                                  ? 'bg-[#244075]/75 text-[#A8C7FA] hover:bg-[#2F5294]'
+                                  : 'bg-transparent text-[#7D859B] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#2F374B]/70 hover:text-white'
+                              }`}
+                            >
+                              <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => setSettingsProjectId(project.id)}
@@ -1246,7 +1395,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => handleOpenProject(project.id)}
-                              className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-4 bg-[#244075] hover:bg-[#2F5294] text-[#D6E3FF] text-xs font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+                              className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 sm:px-4 bg-[#244075] hover:bg-[#2F5294] text-[#D6E3FF] text-xs font-semibold rounded-full whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
                             >
                               <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                               <span>Open</span>
@@ -1260,7 +1409,7 @@ export default function App() {
               </main>
 
               <aside
-                className="w-full lg:w-[320px] shrink-0 bg-[#171A23] rounded-3xl p-5 flex flex-col justify-between gap-6"
+                className="w-full lg:w-[320px] shrink-0 bg-[#171A23] border border-white/8 rounded-2xl p-5 flex flex-col justify-between gap-5"
                 aria-label="Selected project details"
               >
                 {selectedProject ? (
@@ -1268,6 +1417,7 @@ export default function App() {
                     <ProjectThumbnail
                       textureFilter={selectedProject.textureFilter}
                       logoDataUrl={selectedProject.logoDataUrl}
+                      projectName={selectedProject.name}
                       alt={`${selectedProject.name} logo`}
                       className="w-full aspect-[16/10]"
                     />
@@ -1281,26 +1431,26 @@ export default function App() {
                       </p>
                     </div>
 
-                    <dl className="bg-[#1E222E] rounded-2xl p-3.5 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-4">
+                    <dl className="divide-y divide-white/6 border-y border-white/6 text-xs">
+                      <div className="flex items-center justify-between gap-4 py-2">
                         <dt className="text-[#9CA4BA]">Texture Filter</dt>
                         <dd className="font-mono text-[#E4E6F0]">
                           {formatTextureFilterLabel(selectedProject.textureFilter)}
                         </dd>
                       </div>
-                      <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center justify-between gap-4 py-2">
                         <dt className="text-[#9CA4BA]">Maps</dt>
                         <dd className="font-mono tabular-nums text-[#E4E6F0]">
                           {selectedProject.maps.length}
                         </dd>
                       </div>
-                      <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center justify-between gap-4 py-2">
                         <dt className="text-[#9CA4BA]">Created</dt>
                         <dd className="font-mono tabular-nums text-[#E4E6F0]">
                           {formatDateCompact(selectedProject.createdAt)}
                         </dd>
                       </div>
-                      <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center justify-between gap-4 py-2">
                         <dt className="text-[#9CA4BA]">Last opened</dt>
                         <dd className="font-mono tabular-nums text-[#E4E6F0]">
                           {formatDateCompact(selectedProject.lastOpenedAt)}
@@ -1340,16 +1490,6 @@ export default function App() {
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled
-                        title="Publishing is temporarily locked"
-                        className="w-full h-9 inline-flex items-center justify-center gap-1.5 bg-[#1E222E] text-xs font-medium text-[#6F7790] rounded-full opacity-60 cursor-not-allowed"
-                      >
-                        <Lock className="w-3 h-3" aria-hidden="true" />
-                        <span>Publish</span>
-                      </button>
-
                       <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
@@ -1378,6 +1518,16 @@ export default function App() {
                           <span>Delete</span>
                         </button>
                       </div>
+
+                      <button
+                        type="button"
+                        disabled
+                        title="Publishing is temporarily locked"
+                        className="w-full h-8 inline-flex items-center justify-center gap-1.5 bg-[#1E222E] text-[11px] font-medium text-[#6F7790] rounded-full opacity-65 cursor-not-allowed"
+                      >
+                        <Lock className="w-3 h-3" aria-hidden="true" />
+                        <span>Publish</span>
+                      </button>
                     </div>
                   </div>
                 ) : (
@@ -1417,6 +1567,12 @@ export default function App() {
         onClose={() => setIsAssetManagerOpen(false)}
         onSaveAsset={handleSaveUniversalAsset}
         onDeleteAsset={handleDeleteUniversalAsset}
+      />
+
+      <FeedbackModal
+        isOpen={isFeedbackOpen}
+        contextLabel={selectedProject ? `Proyecto: ${selectedProject.name}` : 'Panel principal'}
+        onClose={() => setIsFeedbackOpen(false)}
       />
     </>
   );

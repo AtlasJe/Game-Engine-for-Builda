@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Gamepad2, Keyboard, LayoutTemplate, Plus, RotateCcw, Settings2, Shield, Trash2, Upload, X } from 'lucide-react';
 import type { UniversalAsset } from '../types/asset';
 import type {
@@ -20,6 +20,7 @@ import {
 } from '../utils/ui';
 import { GameUiEditorModal } from './GameUiEditorModal';
 import { ProjectThumbnail } from './ProjectThumbnail';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 type SettingsTab = 'general' | 'ui' | 'controls' | 'teams';
 type KeyBindingField = 'left' | 'right' | 'up' | 'down' | 'jump';
@@ -72,28 +73,33 @@ export function ProjectSettingsModal({
   const [listeningKey, setListeningKey] = useState<KeyBindingField | null>(null);
   const [error, setError] = useState('');
   const [logoError, setLogoError] = useState('');
+  const [baselineJson, setBaselineJson] = useState('');
+  const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!project) return;
+    const initOrient = project.orientation ?? 'responsive';
+    const initLayouts = project.uiLayouts.map((l) => ({
+      ...l,
+      elements: l.elements.map((el) => ({ ...el })),
+    }));
+    const initPc = { ...project.pcControls };
+    const initMob = { ...project.mobileControls };
+    const nextTeams = normalizeGameTeams(project.teams);
+
     setActiveTab('general');
     setName(project.name);
     setDescription(project.description);
     setTextureFilter(project.textureFilter);
-    setOrientation(project.orientation ?? 'responsive');
+    setOrientation(initOrient);
     setLogoDataUrl(project.logoDataUrl);
-    setUiLayouts(
-      project.uiLayouts.map((l) => ({
-        ...l,
-        elements: l.elements.map((el) => ({ ...el })),
-      }))
-    );
+    setUiLayouts(initLayouts);
     setActiveUiLayoutId(project.activeUiLayoutId);
-    setPcControls({ ...project.pcControls });
-    setMobileControls({ ...project.mobileControls });
-    const nextTeams = normalizeGameTeams(project.teams);
+    setPcControls(initPc);
+    setMobileControls(initMob);
     setTeams(nextTeams);
     setNewTeamName('');
     setNewTeamColor(TEAM_COLOR_PALETTE[nextTeams.length % TEAM_COLOR_PALETTE.length]);
@@ -101,7 +107,58 @@ export function ProjectSettingsModal({
     setListeningKey(null);
     setError('');
     setLogoError('');
+    setShowUnsavedPrompt(false);
+    setBaselineJson(
+      JSON.stringify({
+        name: project.name,
+        description: project.description,
+        textureFilter: project.textureFilter,
+        orientation: initOrient,
+        logoDataUrl: project.logoDataUrl,
+        uiLayouts: initLayouts,
+        activeUiLayoutId: project.activeUiLayoutId,
+        pcControls: initPc,
+        mobileControls: initMob,
+        teams: nextTeams,
+      })
+    );
   }, [project]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!project || !baselineJson) return false;
+    return (
+      JSON.stringify({
+        name,
+        description,
+        textureFilter,
+        orientation,
+        logoDataUrl,
+        uiLayouts,
+        activeUiLayoutId,
+        pcControls,
+        mobileControls,
+        teams,
+      }) !== baselineJson
+    );
+  }, [
+    project,
+    baselineJson,
+    name,
+    description,
+    textureFilter,
+    orientation,
+    logoDataUrl,
+    uiLayouts,
+    activeUiLayoutId,
+    pcControls,
+    mobileControls,
+    teams,
+  ]);
+
+  const handleAttemptClose = useCallback(() => {
+    if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+    else onClose();
+  }, [hasUnsavedChanges, onClose]);
 
   useEffect(() => {
     if (!project || isUiEditorOpen) return;
@@ -116,12 +173,13 @@ export function ProjectSettingsModal({
         return;
       }
       if (e.key === 'Escape') {
-        onClose();
+        if (showUnsavedPrompt) setShowUnsavedPrompt(false);
+        else handleAttemptClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [project, isUiEditorOpen, listeningKey, onClose]);
+  }, [project, isUiEditorOpen, listeningKey, showUnsavedPrompt, handleAttemptClose]);
 
   if (!project) return null;
 
@@ -141,14 +199,13 @@ export function ProjectSettingsModal({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const commitProjectSettings = (): boolean => {
     const trimmed = name.trim();
     if (!trimmed) {
       setActiveTab('general');
       setError('Project name is required.');
       window.setTimeout(() => nameInputRef.current?.focus(), 20);
-      return;
+      return false;
     }
     onSave(project.id, {
       name: trimmed,
@@ -162,6 +219,12 @@ export function ProjectSettingsModal({
       mobileControls,
       teams: normalizeGameTeams(teams),
     });
+    return true;
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    commitProjectSettings();
   };
 
   return (
@@ -172,17 +235,17 @@ export function ProjectSettingsModal({
         aria-modal="true"
         aria-labelledby="project-settings-title"
         onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
+          if (e.target === e.currentTarget) handleAttemptClose();
         }}
       >
         <div className="w-full max-w-lg bg-[#171A23] ring-1 ring-white/10 rounded-[28px] overflow-hidden max-h-[90vh] flex flex-col shadow-2xl">
           <div className="flex items-center justify-between px-5 py-4 bg-[#1E222E]/70 border-b border-white/6 shrink-0">
             <h2 id="project-settings-title" className="font-display text-base font-semibold text-white tracking-tight">
-              Project Settings
+              Project Settings{hasUnsavedChanges ? ' *' : ''}
             </h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleAttemptClose}
               aria-label="Close dialog"
               className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer"
             >
@@ -232,6 +295,7 @@ export function ProjectSettingsModal({
                     <ProjectThumbnail
                       textureFilter={textureFilter}
                       logoDataUrl={logoDataUrl}
+                      projectName={name}
                       alt={name || 'Project logo'}
                       className="w-20 h-14 shrink-0"
                     />
@@ -680,7 +744,7 @@ export function ProjectSettingsModal({
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/6">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleAttemptClose}
                 className="m3-motion m3-press h-9 px-4 text-xs font-medium text-[#DAE2F9] hover:text-white bg-[#262B3A] hover:bg-[#303749] rounded-full cursor-pointer"
               >
                 Cancel
@@ -689,7 +753,7 @@ export function ProjectSettingsModal({
                 type="submit"
                 className="m3-motion m3-press h-9 px-5 text-xs font-semibold text-[#062E6F] bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full cursor-pointer"
               >
-                Save
+                {hasUnsavedChanges ? 'Guardar*' : 'Guardar'}
               </button>
             </div>
           </form>
@@ -710,6 +774,22 @@ export function ProjectSettingsModal({
           setActiveUiLayoutId(nextActiveId);
           setIsUiEditorOpen(false);
         }}
+      />
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedPrompt}
+        targetLabel={`los ajustes de "${name || project.name}"`}
+        saveLabel="Guardar y cerrar"
+        discardLabel="Salir sin guardar"
+        onSaveAndExit={() => {
+          commitProjectSettings();
+          setShowUnsavedPrompt(false);
+        }}
+        onDiscard={() => {
+          setShowUnsavedPrompt(false);
+          onClose();
+        }}
+        onCancel={() => setShowUnsavedPrompt(false)}
       />
     </>
   );

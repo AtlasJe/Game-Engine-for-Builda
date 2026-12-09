@@ -33,6 +33,7 @@ import {
 import { readImageFileWithDimensions } from '../utils/audio';
 import { CanvasSizeModal } from './CanvasSizeModal';
 import { DrawingEditor, type OnionSkinLayer } from './DrawingEditor';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 interface AnimationEditorModalProps {
   isOpen: boolean;
@@ -81,6 +82,8 @@ export function AnimationEditorModal({
     targetFrameIndex: number | null;
   } | null>(null);
   const [error, setError] = useState('');
+  const [baselineJson, setBaselineJson] = useState('');
+  const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -89,6 +92,8 @@ export function AnimationEditorModal({
     const normalized = normalizeObjectAnimations(initialAnimations, objectType);
     const list = getAnimationClipsList(normalized);
     setAnimations(normalized);
+    setBaselineJson(JSON.stringify(normalized));
+    setShowUnsavedPrompt(false);
     const preferred =
       initialClipId && list.some((c) => c.id === initialClipId)
         ? initialClipId
@@ -104,6 +109,11 @@ export function AnimationEditorModal({
     setIsCanvasSizeOpen(false);
     setError('');
   }, [isOpen, initialAnimations, objectType, initialClipId]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!isOpen || !baselineJson) return false;
+    return JSON.stringify(normalizeObjectAnimations(animations, objectType)) !== baselineJson;
+  }, [isOpen, baselineJson, animations, objectType]);
 
   const clips = useMemo(() => getAnimationClipsList(animations), [animations]);
 
@@ -158,12 +168,14 @@ export function AnimationEditorModal({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        if (showUnsavedPrompt) setShowUnsavedPrompt(false);
+        else if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+        else onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isCanvasSizeOpen, drawingSession, onClose]);
+  }, [isOpen, isCanvasSizeOpen, drawingSession, showUnsavedPrompt, hasUnsavedChanges, onClose]);
 
   if (!isOpen) return null;
 
@@ -463,7 +475,10 @@ export function AnimationEditorModal({
           <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+                else onClose();
+              }}
               aria-label="Close animation editor"
               className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/8 cursor-pointer shrink-0"
             >
@@ -580,7 +595,7 @@ export function AnimationEditorModal({
               className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Save Animations</span>
+              <span>{hasUnsavedChanges ? 'Guardar animaciones*' : 'Guardar animaciones'}</span>
             </button>
           </div>
         </header>
@@ -1139,6 +1154,22 @@ export function AnimationEditorModal({
           }}
         />
       )}
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedPrompt}
+        targetLabel={`las animaciones de "${objectName}"`}
+        saveLabel="Guardar y salir"
+        discardLabel="Salir sin guardar"
+        onSaveAndExit={() => {
+          setShowUnsavedPrompt(false);
+          onApply(normalizeObjectAnimations(animations, objectType));
+        }}
+        onDiscard={() => {
+          setShowUnsavedPrompt(false);
+          onClose();
+        }}
+        onCancel={() => setShowUnsavedPrompt(false)}
+      />
     </>
   );
 }

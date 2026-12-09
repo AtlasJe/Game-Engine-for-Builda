@@ -32,6 +32,7 @@ import {
   reconcileVariableSets,
   toBuildaCloudKey,
 } from '../utils/variables';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 interface VariablesModalProps {
   isOpen: boolean;
@@ -221,6 +222,8 @@ export function VariablesModal({
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [tableSearch, setTableSearch] = useState('');
+  const [baselineJson, setBaselineJson] = useState('');
+  const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
 
   const imageAssets = useMemo(
     () => universalAssets.filter((a) => a.kind === 'image'),
@@ -241,16 +244,33 @@ export function VariablesModal({
     setSelectedTableId(normTables[0]?.id ?? null);
     setSearch('');
     setTableSearch('');
+    setBaselineJson(
+      JSON.stringify({
+        groups: initGroups,
+        variables: initVars,
+        tables: normTables,
+      })
+    );
+    setShowUnsavedPrompt(false);
   }, [isOpen, project]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!isOpen || !baselineJson) return false;
+    return JSON.stringify({ groups, variables, tables }) !== baselineJson;
+  }, [isOpen, baselineJson, groups, variables, tables]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (showUnsavedPrompt) setShowUnsavedPrompt(false);
+        else if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+        else onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, showUnsavedPrompt, hasUnsavedChanges, onClose]);
 
   const groupMap = useMemo(() => {
     const map = new Map<string, GameVariableGroup>();
@@ -471,6 +491,11 @@ export function VariablesModal({
     onClose();
   };
 
+  const handleAttemptClose = () => {
+    if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+    else onClose();
+  };
+
   return (
     <div
       className="fixed inset-0 z-[72] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-sm"
@@ -478,7 +503,7 @@ export function VariablesModal({
       aria-modal="true"
       aria-labelledby="variables-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleAttemptClose();
       }}
     >
       <div className="w-full max-w-5xl bg-[#171A23] ring-1 ring-white/10 rounded-[28px] overflow-hidden max-h-[92vh] flex flex-col shadow-2xl">
@@ -490,7 +515,7 @@ export function VariablesModal({
               className="font-display text-sm sm:text-base font-semibold text-white inline-flex items-center gap-2"
             >
               <Database className="w-4 h-4 text-[#A8C7FA]" aria-hidden="true" />
-              <span>Data Management</span>
+              <span>Data Management{hasUnsavedChanges ? ' *' : ''}</span>
             </h2>
             <p className="text-[11px] text-[#9CA4BA] truncate mt-0.5">
               {project.name} · {groups.length} {groups.length === 1 ? 'set' : 'sets'} · {variables.length} vars · {tables.length} {tables.length === 1 ? 'table' : 'tables'}
@@ -499,7 +524,7 @@ export function VariablesModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleAttemptClose}
             aria-label="Close dialog"
             className="m3-motion m3-press absolute right-4 w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer"
           >
@@ -1252,7 +1277,7 @@ export function VariablesModal({
           <div className="flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleAttemptClose}
               className="m3-motion m3-press h-9 px-4 text-xs font-medium text-[#DAE2F9] hover:text-white bg-[#262B3A] hover:bg-[#303749] rounded-full cursor-pointer"
             >
               Cancel
@@ -1262,11 +1287,27 @@ export function VariablesModal({
               onClick={handleSaveAndClose}
               className="m3-motion m3-press h-9 px-5 text-xs font-semibold text-[#062E6F] bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full cursor-pointer"
             >
-              Save Changes
+              {hasUnsavedChanges ? 'Guardar cambios*' : 'Guardar cambios'}
             </button>
           </div>
         </div>
       </div>
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedPrompt}
+        targetLabel="las variables y tablas"
+        saveLabel="Guardar y cerrar"
+        discardLabel="Salir sin guardar"
+        onSaveAndExit={() => {
+          setShowUnsavedPrompt(false);
+          handleSaveAndClose();
+        }}
+        onDiscard={() => {
+          setShowUnsavedPrompt(false);
+          onClose();
+        }}
+        onCancel={() => setShowUnsavedPrompt(false)}
+      />
     </div>
   );
 }

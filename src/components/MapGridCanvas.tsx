@@ -31,6 +31,7 @@ import {
   Play,
   Plus,
   Redo2,
+  Save,
   Search,
   Settings,
   SlidersHorizontal,
@@ -89,6 +90,7 @@ import { type ActiveColliderTarget, MapColliderOverlay } from './MapColliderOver
 import { ObjectMapEditor } from './ObjectMapEditor';
 import { ObjectTypeGlyph } from './ObjectTypeGlyph';
 import { type InspectorTab, PlacementInspectorPanel } from './PlacementInspectorPanel';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 type MapTool = 'select' | 'place' | 'erase' | 'pan' | 'anchor-main-actor' | 'pick-camera-center';
 type ResizeHandleDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -177,7 +179,7 @@ function isLightColor(hex: string): boolean {
 export function MapGridCanvas({
   projectName,
   textureFilter,
-  map,
+  map: savedMap,
   universalAssets,
   customComponents = [],
   onSaveCustomComponent,
@@ -193,8 +195,106 @@ export function MapGridCanvas({
   onOpenUiEditor,
   onSaveAsset,
   onDeleteAsset,
-  onUpdateMapData,
+  onUpdateMapData: onCommitMapData,
 }: MapGridCanvasProps) {
+  const [draftMap, setDraftMap] = useState<GameMap>(() => savedMap);
+  const lastSavedSnapshotRef = useRef<string>(JSON.stringify(savedMap));
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [pendingExitAction, setPendingExitAction] = useState<'back' | 'ui' | 'run' | null>(null);
+
+  useEffect(() => {
+    const incomingJson = JSON.stringify(savedMap);
+    if (savedMap.id !== draftMap.id) {
+      lastSavedSnapshotRef.current = incomingJson;
+      setDraftMap(savedMap);
+      setPendingExitAction(null);
+      return;
+    }
+    if (incomingJson !== lastSavedSnapshotRef.current) {
+      const currentDraftJson = JSON.stringify(draftMap);
+      if (currentDraftJson === lastSavedSnapshotRef.current) {
+        setDraftMap(savedMap);
+      }
+      lastSavedSnapshotRef.current = incomingJson;
+    }
+  }, [savedMap, draftMap]);
+
+  const map = draftMap;
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(draftMap) !== JSON.stringify(savedMap),
+    [draftMap, savedMap]
+  );
+
+  const onUpdateMapData = useCallback(
+    (
+      _mapId: string,
+      updates: Partial<
+        Pick<
+          GameMap,
+          | 'backgroundColor'
+          | 'gridSize'
+          | 'gridCols'
+          | 'gridRows'
+          | 'cameraZoom'
+          | 'cameraMode'
+          | 'cameraFocusX'
+          | 'cameraFocusY'
+          | 'mainActorPlacementId'
+          | 'cameraConstrained'
+          | 'resetOnExit'
+          | 'mirrorMode'
+          | 'scripts'
+          | 'components'
+          | 'layers'
+          | 'placements'
+        >
+      >
+    ) => {
+      setDraftMap((prev) => ({ ...prev, ...updates }));
+    },
+    []
+  );
+
+  const handleSaveMap = useCallback(() => {
+    onCommitMapData(savedMap.id, {
+      backgroundColor: draftMap.backgroundColor,
+      gridSize: draftMap.gridSize,
+      gridCols: draftMap.gridCols,
+      gridRows: draftMap.gridRows,
+      cameraZoom: draftMap.cameraZoom,
+      cameraMode: draftMap.cameraMode,
+      cameraFocusX: draftMap.cameraFocusX,
+      cameraFocusY: draftMap.cameraFocusY,
+      mainActorPlacementId: draftMap.mainActorPlacementId,
+      cameraConstrained: draftMap.cameraConstrained,
+      resetOnExit: draftMap.resetOnExit,
+      mirrorMode: draftMap.mirrorMode,
+      scripts: draftMap.scripts,
+      components: draftMap.components,
+      layers: draftMap.layers,
+      placements: draftMap.placements,
+    });
+    lastSavedSnapshotRef.current = JSON.stringify({ ...savedMap, ...draftMap });
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  }, [draftMap, onCommitMapData, savedMap]);
+
+  const handleAttemptBack = useCallback(() => {
+    if (hasUnsavedChanges) setPendingExitAction('back');
+    else onBack();
+  }, [hasUnsavedChanges, onBack]);
+
+  const handleAttemptUiEditor = useCallback(() => {
+    if (!onOpenUiEditor) return;
+    if (hasUnsavedChanges) setPendingExitAction('ui');
+    else onOpenUiEditor();
+  }, [hasUnsavedChanges, onOpenUiEditor]);
+
+  const handleAttemptRunMap = useCallback(() => {
+    if (hasUnsavedChanges) setPendingExitAction('run');
+    else onRunMap();
+  }, [hasUnsavedChanges, onRunMap]);
+
   const handleCreateTeam = useCallback(
     (team: GameTeam) => {
       if (!onUpdateTeams) return;
@@ -1058,7 +1158,13 @@ export function MapGridCanvas({
           setTool('select');
           return;
         }
-        onBack();
+        handleAttemptBack();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveMap();
         return;
       }
 
@@ -1202,7 +1308,8 @@ export function MapGridCanvas({
     map.id,
     map.layers,
     map.placements,
-    onBack,
+    handleAttemptBack,
+    handleSaveMap,
     onUpdateMapData,
     recordHistory,
     handleUndo,
@@ -2907,157 +3014,193 @@ export function MapGridCanvas({
             )}
           </div>
 
-          {/* Floating Top-Left: Back + Map Badge + Undo/Redo */}
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-3 z-20 flex items-center gap-2 max-w-[calc(100%-14rem)]"
-          >
-            <button
-              type="button"
-              onClick={onBack}
-              title="Back to World Map"
-              aria-label="Back to World Map"
-              className="m3-motion m3-press w-9 h-9 flex items-center justify-center rounded-full bg-[#1E222E]/90 hover:bg-[#282E3E] backdrop-blur-md ring-1 ring-white/10 text-[#E4E6F0] cursor-pointer shadow-lg shrink-0"
+          {/* Floating Top Header Bar (Responsive wrap prevents overlap on narrower screens) */}
+          <div className="absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+            {/* Left: Back + Map Badge + Save + Undo/Redo */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto min-w-0"
             >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <div className="hidden md:flex items-center gap-2 h-9 px-3.5 rounded-full bg-[#1E222E]/85 backdrop-blur-md ring-1 ring-white/10 text-xs shadow-lg min-w-0">
-              <span className="text-[#9CA4BA] truncate max-w-[110px]">{projectName}</span>
-              <span className="text-[#565E73]" aria-hidden="true">·</span>
-              <span className="font-display font-semibold text-[#E4E6F0] truncate max-w-[140px]">
-                {map.name}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-0.5 h-9 px-1 rounded-full bg-[#1E222E]/90 backdrop-blur-md ring-1 ring-white/10 shadow-lg shrink-0">
               <button
                 type="button"
-                onClick={handleUndo}
-                disabled={historyIndex <= 0}
-                title="Undo (Ctrl+Z)"
-                aria-label="Undo"
-                className="m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                onClick={handleAttemptBack}
+                title="Back to World Map"
+                aria-label="Back to World Map"
+                className="m3-motion m3-press w-9 h-9 flex items-center justify-center rounded-full bg-[#1E222E]/90 hover:bg-[#282E3E] backdrop-blur-md ring-1 ring-white/10 text-[#E4E6F0] cursor-pointer shadow-lg shrink-0"
               >
-                <Undo2 className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                onClick={handleRedo}
-                disabled={historyIndex >= historyRef.current.length - 1}
-                title="Redo (Ctrl+Y)"
-                aria-label="Redo"
-                className="m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
 
-          {/* Floating Top-Center: Builda [ Map | UI ⇄ ] Switcher */}
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full p-1 shadow-xl"
-          >
-            <button
-              type="button"
-              className="m3-motion h-7 px-3.5 rounded-full bg-[#244075] text-[#D6E3FF] text-xs font-semibold cursor-default whitespace-nowrap"
-            >
-              Map
-            </button>
-            {onOpenUiEditor ? (
-              <button
-                type="button"
-                onClick={onOpenUiEditor}
-                title="Switch to UI Editor"
-                className="m3-motion m3-press h-7 px-3.5 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold text-[#C4C9DB] hover:text-white hover:bg-white/8 cursor-pointer whitespace-nowrap"
-              >
-                <span>UI</span>
-                <ArrowLeftRight className="w-3 h-3 opacity-80" aria-hidden="true" />
-              </button>
-            ) : (
-              <span className="h-7 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#565E73] whitespace-nowrap">
-                <span>UI</span>
-                <ArrowLeftRight className="w-3 h-3 opacity-50" aria-hidden="true" />
-              </span>
-            )}
-          </div>
-
-          {/* Floating Top-Right: Select/Pan + Live Coords + Zoom Capsule */}
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="flex absolute top-3 right-3 z-20 items-center gap-0.5 px-1.5 py-1 bg-[#1E222E]/90 backdrop-blur-md ring-1 ring-white/10 rounded-full text-[11px] font-mono tabular-nums text-[#DAE2F9] shadow-xl"
-          >
-            <button
-              type="button"
-              onClick={() => setTool('select')}
-              title="Select & Move"
-              aria-label="Select and move"
-              className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
-                tool === 'select'
-                  ? 'bg-[#A8C7FA] text-[#062E6F]'
-                  : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <MousePointer2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setTool('pan')}
-              title="Pan View (or hold Space)"
-              aria-label="Pan view"
-              className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
-                tool === 'pan'
-                  ? 'bg-[#A8C7FA] text-[#062E6F]'
-                  : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <Hand className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
-
-            {hoverSnap && (
-              <>
-                <span className="hidden xl:inline px-1.5 text-[10px] text-[#9CA4BA]">
-                  {hoverSnap.col + 1},{hoverSnap.row + 1}
+              <div className="hidden md:flex items-center gap-2 h-9 px-3.5 rounded-full bg-[#1E222E]/85 backdrop-blur-md ring-1 ring-white/10 text-xs shadow-lg min-w-0">
+                <span className="text-[#9CA4BA] truncate max-w-[110px]">{projectName}</span>
+                <span className="text-[#565E73]" aria-hidden="true">·</span>
+                <span className="font-display font-semibold text-[#E4E6F0] truncate max-w-[140px]">
+                  {map.name}
                 </span>
-                <div className="hidden xl:block w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => handleZoomStep(-1)}
-              aria-label="Zoom out"
-              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
+                {hasUnsavedChanges && (
+                  <span
+                    title="Cambios sin guardar"
+                    className="w-2 h-2 rounded-full bg-[#FBBF24] shrink-0"
+                  />
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveMap}
+                title="Guardar cambios del mapa (Ctrl+S)"
+                className={`m3-motion m3-press h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-lg shrink-0 ${
+                  hasUnsavedChanges
+                    ? 'bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F]'
+                    : savedNotice
+                    ? 'bg-[#1A3526] text-[#B8F3CD] ring-1 ring-[#34D399]/35'
+                    : 'bg-[#1E222E]/90 hover:bg-[#282E3E] text-[#CBD5E1] ring-1 ring-white/10'
+                }`}
+              >
+                {savedNotice && !hasUnsavedChanges ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Guardado</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">
+                      {hasUnsavedChanges ? 'Guardar*' : 'Guardar'}
+                    </span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center gap-0.5 h-9 px-1 rounded-full bg-[#1E222E]/90 backdrop-blur-md ring-1 ring-white/10 shadow-lg shrink-0">
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={historyIndex <= 0}
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
+                  className="m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={historyIndex >= historyRef.current.length - 1}
+                  title="Redo (Ctrl+Y)"
+                  aria-label="Redo"
+                  className="m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full text-[#DAE2F9] hover:text-white hover:bg-white/10 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Center: [ Map | UI ⇄ ] Switcher */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="flex items-center bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full p-1 shadow-xl pointer-events-auto shrink-0"
             >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => centerBoardInView()}
-              title="Reset zoom to fit map (0)"
-              className="px-2 h-7 rounded-full hover:bg-white/10 cursor-pointer"
+              <button
+                type="button"
+                className="m3-motion h-7 px-3.5 rounded-full bg-[#244075] text-[#D6E3FF] text-xs font-semibold cursor-default whitespace-nowrap"
+              >
+                Map
+              </button>
+              {onOpenUiEditor ? (
+                <button
+                  type="button"
+                  onClick={handleAttemptUiEditor}
+                  title="Switch to UI Editor"
+                  className="m3-motion m3-press h-7 px-3.5 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold text-[#C4C9DB] hover:text-white hover:bg-white/8 cursor-pointer whitespace-nowrap"
+                >
+                  <span>UI</span>
+                  <ArrowLeftRight className="w-3 h-3 opacity-80" aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="h-7 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#565E73] whitespace-nowrap">
+                  <span>UI</span>
+                  <ArrowLeftRight className="w-3 h-3 opacity-50" aria-hidden="true" />
+                </span>
+              )}
+            </div>
+
+            {/* Right: Select/Pan + Live Coords + Zoom Capsule */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="flex items-center gap-0.5 px-1.5 py-1 bg-[#1E222E]/90 backdrop-blur-md ring-1 ring-white/10 rounded-full text-[11px] font-mono tabular-nums text-[#DAE2F9] shadow-xl pointer-events-auto shrink-0"
             >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => handleZoomStep(1)}
-              aria-label="Zoom in"
-              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => centerBoardInView()}
-              title="Center map"
-              aria-label="Center map"
-              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
-            >
-              <LocateFixed className="w-3.5 h-3.5" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setTool('select')}
+                title="Select & Move"
+                aria-label="Select and move"
+                className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                  tool === 'select'
+                    ? 'bg-[#A8C7FA] text-[#062E6F]'
+                    : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <MousePointer2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTool('pan')}
+                title="Pan View (or hold Space)"
+                aria-label="Pan view"
+                className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                  tool === 'pan'
+                    ? 'bg-[#A8C7FA] text-[#062E6F]'
+                    : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Hand className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
+
+              {hoverSnap && (
+                <>
+                  <span className="hidden xl:inline px-1.5 text-[10px] text-[#9CA4BA]">
+                    {hoverSnap.col + 1},{hoverSnap.row + 1}
+                  </span>
+                  <div className="hidden xl:block w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => handleZoomStep(-1)}
+                aria-label="Zoom out"
+                className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => centerBoardInView()}
+                title="Reset zoom to fit map (0)"
+                className="px-2 h-7 rounded-full hover:bg-white/10 cursor-pointer"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => handleZoomStep(1)}
+                aria-label="Zoom in"
+                className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => centerBoardInView()}
+                title="Center map"
+                aria-label="Center map"
+                className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Floating Right-Edge Vertical Action Rail (Builda-inspired) */}
@@ -3116,7 +3259,7 @@ export function MapGridCanvas({
 
             <button
               type="button"
-              onClick={onRunMap}
+              onClick={handleAttemptRunMap}
               title="Run this map"
               className="m3-motion m3-press w-13 py-2 px-1 rounded-2xl bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] flex flex-col items-center gap-0.5 cursor-pointer shadow-sm"
             >
@@ -4336,6 +4479,42 @@ export function MapGridCanvas({
           setBottomDockCollapsed(false);
           setTool('place');
         }}
+      />
+
+      <UnsavedChangesModal
+        isOpen={pendingExitAction !== null}
+        targetLabel={`el mapa "${map.name}"`}
+        saveLabel={
+          pendingExitAction === 'run'
+            ? 'Guardar y ejecutar'
+            : pendingExitAction === 'ui'
+            ? 'Guardar e ir a UI'
+            : 'Guardar y salir'
+        }
+        discardLabel={
+          pendingExitAction === 'run'
+            ? 'Ejecutar sin guardar'
+            : pendingExitAction === 'ui'
+            ? 'Ir a UI sin guardar'
+            : 'Salir sin guardar'
+        }
+        onSaveAndExit={() => {
+          const action = pendingExitAction;
+          handleSaveMap();
+          setPendingExitAction(null);
+          if (action === 'back') onBack();
+          else if (action === 'ui') onOpenUiEditor?.();
+          else if (action === 'run') onRunMap();
+        }}
+        onDiscard={() => {
+          const action = pendingExitAction;
+          setDraftMap(savedMap);
+          setPendingExitAction(null);
+          if (action === 'back') onBack();
+          else if (action === 'ui') onOpenUiEditor?.();
+          else if (action === 'run') onRunMap();
+        }}
+        onCancel={() => setPendingExitAction(null)}
       />
     </div>
   );

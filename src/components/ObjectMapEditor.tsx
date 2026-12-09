@@ -46,6 +46,7 @@ import { normalizeObjectScripts } from '../utils/scripts';
 import { type ActiveColliderTarget, MapColliderOverlay } from './MapColliderOverlay';
 import { ObjectTypeGlyph } from './ObjectTypeGlyph';
 import { type InspectorTab, PlacementInspectorPanel } from './PlacementInspectorPanel';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 interface ObjectMapEditorProps {
   isOpen: boolean;
@@ -121,6 +122,8 @@ export function ObjectMapEditor({
   const [localAttributes, setLocalAttributes] = useState<ObjectLocalAttribute[]>([]);
   const [animations, setAnimations] = useState<ObjectAnimationsConfig>({});
   const [error, setError] = useState('');
+  const [baselineJson, setBaselineJson] = useState('');
+  const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
 
   // Map preview studio state
   const [showGrid, setShowGrid] = useState(true);
@@ -172,35 +175,74 @@ export function ObjectMapEditor({
   useEffect(() => {
     if (!isOpen) return;
     const type = editingObject?.objectType ?? initialType;
+    const initName = editingObject?.name ?? getObjectTypeMeta(type).defaultName;
+    const initSprite = editingObject?.spriteAssetId;
+    const initDesc = editingObject?.description ?? '';
+    const initTint = editingObject?.tintColor ?? '#FFFFFF';
+    const initOpacity =
+      typeof editingObject?.opacity === 'number' && Number.isFinite(editingObject.opacity)
+        ? editingObject.opacity
+        : 100;
+    const initFit = editingObject?.textureFit ?? 'stretch';
+    const initTeam = type === 'decoration' ? '' : editingObject?.team ?? '';
+    const initEnabled = editingObject?.enabled !== false;
+    const initBlockBullets =
+      typeof editingObject?.blockBullets === 'boolean'
+        ? editingObject.blockBullets
+        : type === 'block';
+    const initChildren = normalizeChildObjects(editingObject?.childObjects);
+    const initComps = normalizeComponents(editingObject?.components);
+    const initChar = normalizeCharacterConfig(editingObject?.characterConfig, type);
+    const initBox = normalizeCollisionBox(editingObject?.collisionBox, type);
+    const initHitboxes = type === 'decoration' ? [] : normalizeHitboxes(editingObject?.hitboxes);
+    const initScripts = normalizeObjectScripts(editingObject?.scripts);
+    const initLocalAttrs = normalizeLocalAttributes(editingObject?.localAttributes);
+    const initAnims = normalizeObjectAnimations(editingObject?.animations, type);
+
     setInspectorTab('general');
     setActiveCollider({ kind: 'collision' });
     setObjectType(type);
-    setName(editingObject?.name ?? getObjectTypeMeta(type).defaultName);
-    setSpriteAssetId(editingObject?.spriteAssetId);
-    setDescription(editingObject?.description ?? '');
-    setTintColor(editingObject?.tintColor ?? '#FFFFFF');
-    setOpacity(
-      typeof editingObject?.opacity === 'number' && Number.isFinite(editingObject.opacity)
-        ? editingObject.opacity
-        : 100
-    );
-    setTextureFit(editingObject?.textureFit ?? 'stretch');
-    setTeam(type === 'decoration' ? '' : editingObject?.team ?? '');
-    setEnabled(editingObject?.enabled !== false);
-    setBlockBullets(
-      typeof editingObject?.blockBullets === 'boolean'
-        ? editingObject.blockBullets
-        : type === 'block'
-    );
-    setChildObjects(normalizeChildObjects(editingObject?.childObjects));
-    setComponents(normalizeComponents(editingObject?.components));
-    setCharacterConfig(normalizeCharacterConfig(editingObject?.characterConfig, type));
-    setCollisionBox(normalizeCollisionBox(editingObject?.collisionBox, type));
-    setHitboxes(type === 'decoration' ? [] : normalizeHitboxes(editingObject?.hitboxes));
-    setScripts(normalizeObjectScripts(editingObject?.scripts));
-    setLocalAttributes(normalizeLocalAttributes(editingObject?.localAttributes));
-    setAnimations(normalizeObjectAnimations(editingObject?.animations, type));
+    setName(initName);
+    setSpriteAssetId(initSprite);
+    setDescription(initDesc);
+    setTintColor(initTint);
+    setOpacity(initOpacity);
+    setTextureFit(initFit);
+    setTeam(initTeam);
+    setEnabled(initEnabled);
+    setBlockBullets(initBlockBullets);
+    setChildObjects(initChildren);
+    setComponents(initComps);
+    setCharacterConfig(initChar);
+    setCollisionBox(initBox);
+    setHitboxes(initHitboxes);
+    setScripts(initScripts);
+    setLocalAttributes(initLocalAttrs);
+    setAnimations(initAnims);
     setError('');
+    setShowUnsavedPrompt(false);
+    setBaselineJson(
+      JSON.stringify({
+        objectType: type,
+        name: initName,
+        spriteAssetId: initSprite,
+        description: initDesc,
+        tintColor: initTint,
+        opacity: initOpacity,
+        textureFit: initFit,
+        team: initTeam,
+        enabled: initEnabled,
+        blockBullets: initBlockBullets,
+        childObjects: initChildren,
+        components: initComps,
+        characterConfig: initChar,
+        collisionBox: initBox,
+        hitboxes: initHitboxes,
+        scripts: initScripts,
+        localAttributes: initLocalAttrs,
+        animations: initAnims,
+      })
+    );
     setPreviewScale(2);
     const sz = PREVIEW_GRID_SIZE * 2;
     setObjPos({
@@ -210,6 +252,53 @@ export function ObjectMapEditor({
     const timer = window.setTimeout(() => centerPreviewBoard(), 20);
     return () => window.clearTimeout(timer);
   }, [isOpen, initialType, editingObject, centerPreviewBoard]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!isOpen || !baselineJson) return false;
+    return (
+      JSON.stringify({
+        objectType,
+        name,
+        spriteAssetId,
+        description,
+        tintColor,
+        opacity,
+        textureFit,
+        team,
+        enabled,
+        blockBullets,
+        childObjects,
+        components,
+        characterConfig,
+        collisionBox,
+        hitboxes,
+        scripts,
+        localAttributes,
+        animations,
+      }) !== baselineJson
+    );
+  }, [
+    isOpen,
+    baselineJson,
+    objectType,
+    name,
+    spriteAssetId,
+    description,
+    tintColor,
+    opacity,
+    textureFit,
+    team,
+    enabled,
+    blockBullets,
+    childObjects,
+    components,
+    characterConfig,
+    collisionBox,
+    hitboxes,
+    scripts,
+    localAttributes,
+    animations,
+  ]);
 
   // Non-passive wheel zoom listener so Ctrl+Scroll / trackpad pinch zooms map instead of browser page
   useEffect(() => {
@@ -456,7 +545,10 @@ export function ObjectMapEditor({
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+              else onClose();
+            }}
             className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -468,6 +560,12 @@ export function ObjectMapEditor({
             <span className="font-display text-sm font-semibold text-[#E4E6F0] truncate">
               {editingObject ? `Global ${meta.label}: ${name || meta.label}` : `New Global ${meta.label}`}
             </span>
+            {hasUnsavedChanges && (
+              <span
+                title="Cambios sin guardar"
+                className="w-2 h-2 rounded-full bg-[#FBBF24] shrink-0"
+              />
+            )}
           </div>
         </div>
 
@@ -798,6 +896,22 @@ export function ObjectMapEditor({
           />
         </aside>
       </div>
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedPrompt}
+        targetLabel={`el objeto "${name || meta.label}"`}
+        saveLabel="Guardar y salir"
+        discardLabel="Salir sin guardar"
+        onSaveAndExit={() => {
+          setShowUnsavedPrompt(false);
+          void handleSaveObject();
+        }}
+        onDiscard={() => {
+          setShowUnsavedPrompt(false);
+          onClose();
+        }}
+        onCancel={() => setShowUnsavedPrompt(false)}
+      />
     </div>
   );
 }

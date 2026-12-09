@@ -22,6 +22,7 @@ import {
   MousePointerClick,
   Pencil,
   Plus,
+  Save,
   Search,
   Settings,
   Smartphone,
@@ -52,6 +53,7 @@ import { createUiElementPreset, getUiElementTypeLabel } from '../utils/ui';
 import { CanvasSizeModal } from './CanvasSizeModal';
 import { DrawingEditor } from './DrawingEditor';
 import { ScriptEditorModal } from './ScriptEditorModal';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 interface GameUiEditorModalProps {
   isOpen: boolean;
@@ -142,6 +144,8 @@ export function GameUiEditorModal({
   const [isScriptMenuOpen, setIsScriptMenuOpen] = useState(false);
   const [activeScriptId, setActiveScriptId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [baselineSnapshot, setBaselineSnapshot] = useState('');
+  const [pendingExitAction, setPendingExitAction] = useState<'close' | 'map' | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -181,6 +185,8 @@ export function GameUiEditorModal({
       ? initialActiveId
       : cloned[0]?.id ?? '';
     setCurrentLayoutId(validId);
+    setBaselineSnapshot(JSON.stringify({ layouts: cloned, activeId: validId }));
+    setPendingExitAction(null);
     setSelectedElementId(null);
     setPreviewAspect(projectOrientation === 'portrait' ? 'portrait' : 'landscape');
     setIsRenamingLayout(false);
@@ -217,6 +223,19 @@ export function GameUiEditorModal({
     return map;
   }, [allAssets]);
 
+  const hasUnsavedChanges = useMemo(() => {
+    if (!baselineSnapshot) return false;
+    return JSON.stringify({ layouts, activeId: currentLayoutId }) !== baselineSnapshot;
+  }, [layouts, currentLayoutId, baselineSnapshot]);
+
+  const handleAttemptClose = (action: 'close' | 'map' = 'close') => {
+    if (hasUnsavedChanges) {
+      setPendingExitAction(action);
+    } else {
+      onClose();
+    }
+  };
+
   useEffect(() => {
     if (!isOpen || isCanvasSizeOpen || drawingConfig || isScriptMenuOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -226,9 +245,18 @@ export function GameUiEditorModal({
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (activeLayout) {
+          onApply(layouts, activeLayout.id);
+        }
+        return;
+      }
       if (e.key === 'Escape') {
-        if (isRenamingLayout) setIsRenamingLayout(false);
+        if (pendingExitAction) setPendingExitAction(null);
+        else if (isRenamingLayout) setIsRenamingLayout(false);
         else if (showExistingPicker) setShowExistingPicker(false);
+        else if (hasUnsavedChanges) setPendingExitAction('close');
         else onClose();
         return;
       }
@@ -253,8 +281,13 @@ export function GameUiEditorModal({
     isScriptMenuOpen,
     isRenamingLayout,
     showExistingPicker,
+    pendingExitAction,
+    hasUnsavedChanges,
     selectedElementId,
     currentLayoutId,
+    activeLayout,
+    layouts,
+    onApply,
     onClose,
   ]);
 
@@ -553,25 +586,31 @@ export function GameUiEditorModal({
           </h2>
 
           {/* Floating Top Header Overlay */}
-          <div className="absolute top-3 inset-x-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+          <div className="absolute top-3 inset-x-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
             {/* Top-Left: Circular Back */}
             <div className="flex items-center gap-2 pointer-events-auto">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => handleAttemptClose('close')}
                 aria-label="Back to Map"
-                title="Back to Map (Discard)"
+                title="Volver al mapa"
                 className="m3-motion m3-press w-10 h-10 rounded-full bg-[#171A23]/92 ring-1 ring-white/12 text-[#DAE2F9] hover:text-white hover:bg-[#232836] shadow-lg backdrop-blur-md flex items-center justify-center cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
+              {hasUnsavedChanges && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#3A2910]/90 ring-1 ring-[#FBBF24]/40 text-[#FCD34D] text-[11px] font-semibold shadow">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FBBF24]" />
+                  <span>Sin guardar</span>
+                </span>
+              )}
             </div>
 
             {/* Top-Center: [ Map | UI ⇄ ] Switcher */}
             <div className="flex items-center p-1 rounded-full bg-[#171A23]/94 ring-1 ring-white/12 shadow-lg backdrop-blur-md pointer-events-auto">
               <button
                 type="button"
-                onClick={() => onApply(layouts, activeLayout.id)}
+                onClick={() => handleAttemptClose('map')}
                 className="m3-motion px-3.5 py-1 rounded-full text-xs font-semibold text-[#9CA4BA] hover:text-white cursor-pointer"
               >
                 Map
@@ -630,8 +669,8 @@ export function GameUiEditorModal({
                 onClick={() => onApply(layouts, activeLayout.id)}
                 className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full whitespace-nowrap shrink-0 shadow-lg cursor-pointer"
               >
-                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Save UI</span>
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{hasUnsavedChanges ? 'Guardar UI*' : 'Guardar UI'}</span>
               </button>
             </div>
           </div>
@@ -1917,6 +1956,22 @@ export function GameUiEditorModal({
           }
         />
       )}
+
+      <UnsavedChangesModal
+        isOpen={pendingExitAction !== null}
+        targetLabel={`la interfaz "${activeLayout.name}"`}
+        saveLabel="Guardar UI y salir"
+        discardLabel="Salir sin guardar"
+        onSaveAndExit={() => {
+          setPendingExitAction(null);
+          onApply(layouts, activeLayout.id);
+        }}
+        onDiscard={() => {
+          setPendingExitAction(null);
+          onClose();
+        }}
+        onCancel={() => setPendingExitAction(null)}
+      />
     </>
   );
 }

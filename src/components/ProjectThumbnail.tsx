@@ -3,13 +3,25 @@ import type { TextureFilter } from '../types/project';
 interface ProjectThumbnailProps {
   textureFilter?: TextureFilter;
   logoDataUrl?: string;
+  projectName?: string;
   alt?: string;
   className?: string;
+}
+
+function getInitials(name?: string): string {
+  const cleaned = (name ?? '').trim();
+  if (!cleaned) return '';
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
 }
 
 export function ProjectThumbnail({
   textureFilter = 'nearest',
   logoDataUrl,
+  projectName,
   alt = 'Project logo',
   className = '',
 }: ProjectThumbnailProps) {
@@ -18,7 +30,7 @@ export function ProjectThumbnail({
   if (logoDataUrl) {
     return (
       <div
-        className={`relative overflow-hidden bg-[#171A23] ring-1 ring-white/10 rounded-2xl select-none flex items-center justify-center ${className}`}
+        className={`relative overflow-hidden bg-[#141722] ring-1 ring-white/10 rounded-xl select-none flex items-center justify-center ${className}`}
       >
         <img
           src={logoDataUrl}
@@ -30,50 +42,33 @@ export function ProjectThumbnail({
     );
   }
 
+  const initials = getInitials(projectName);
+
   return (
     <div
-      className={`relative overflow-hidden bg-[#171A23] ring-1 ring-white/10 rounded-2xl select-none ${className}`}
+      className={`relative overflow-hidden bg-gradient-to-br from-[#1B2030] via-[#151926] to-[#11141E] ring-1 ring-white/8 rounded-xl select-none flex items-center justify-center ${className}`}
       aria-hidden="true"
     >
-      <svg
-        viewBox="0 0 160 100"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full block"
-      >
-        <defs>
-          <pattern id="grid-base" width="20" height="20" patternUnits="userSpaceOnUse">
-            <path d="M 20 0 L 0 0 0 20" stroke="#242938" strokeWidth="1" />
-          </pattern>
-          <filter id="linear-filter" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="2.8" />
-          </filter>
-        </defs>
-
-        <rect width="160" height="100" fill="url(#grid-base)" />
-        <line x1="80" y1="16" x2="80" y2="84" stroke="#363E54" strokeWidth="1" />
-        <line x1="24" y1="50" x2="136" y2="50" stroke="#363E54" strokeWidth="1" />
-
-        {isLinear ? (
-          <rect
-            x="58"
-            y="34"
-            width="44"
-            height="32"
-            rx="6"
-            fill="#A8C7FA"
-            fillOpacity="0.45"
-            filter="url(#linear-filter)"
-          />
-        ) : (
-          <g shapeRendering="crispEdges">
-            <rect x="64" y="34" width="16" height="16" fill="#3B4766" />
-            <rect x="80" y="34" width="16" height="16" fill="#637BB0" />
-            <rect x="64" y="50" width="16" height="16" fill="#637BB0" />
-            <rect x="80" y="50" width="16" height="16" fill="#3B4766" />
-          </g>
-        )}
-      </svg>
+      <div className="absolute inset-0 opacity-35 bg-[radial-gradient(circle_at_25%_20%,rgba(168,199,250,0.16),transparent_60%)]" />
+      {initials ? (
+        <span className="relative font-display font-semibold tracking-wider text-[#9FB2D8] text-sm sm:text-base">
+          {initials}
+        </span>
+      ) : (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="relative w-5 h-5 text-[#6F7A96]"
+        >
+          <path d="M12 3 3 7.5 12 12l9-4.5Z" />
+          <path d="m3 12 9 4.5 9-4.5" />
+          <path d="m3 16.5 9 4.5 9-4.5" />
+        </svg>
+      )}
     </div>
   );
 }

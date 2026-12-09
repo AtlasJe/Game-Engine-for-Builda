@@ -34,6 +34,7 @@ import {
 } from '../utils/color';
 import { CanvasSizeModal } from './CanvasSizeModal';
 import { ColorPickerPopover } from './ColorPickerPopover';
+import { UnsavedChangesModal } from './UnsavedChangesModal';
 
 type DrawTool =
   | 'pencil'
@@ -347,6 +348,16 @@ export function DrawingEditor({
   const [showColorPopover, setShowColorPopover] = useState(false);
   const [isSizeModalOpen, setIsSizeModalOpen] = useState(false);
   const [historyIndex, setHistoryIndex] = useState(0);
+  const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
+
+  const initialName = editingAsset?.name ?? 'New Drawing';
+  const hasUnsavedChanges =
+    historyIndex > 0 ||
+    name !== initialName ||
+    config.size !== initialConfig.size ||
+    config.type !== initialConfig.type ||
+    config.cellsX !== initialConfig.cellsX ||
+    config.cellsY !== initialConfig.cellsY;
 
   const [selection, setSelection] = useState<SelectionRegion | null>(null);
   const [selectionDraft, setSelectionDraft] = useState<SelectionRegion | null>(null);
@@ -372,6 +383,7 @@ export function DrawingEditor({
   );
   const floatingRef = useRef<FloatingSelection | null>(null);
   const clipboardRef = useRef<HTMLCanvasElement | null>(null);
+  const handleSaveDrawingRef = useRef<() => void>(() => {});
 
   const compositeLayers = useCallback(
     (
@@ -728,6 +740,10 @@ export function DrawingEditor({
           target.isContentEditable);
 
       if (e.key === 'Escape') {
+        if (showUnsavedPrompt) {
+          setShowUnsavedPrompt(false);
+          return;
+        }
         if (showColorPopover || showLayersPopover) {
           setShowColorPopover(false);
           setShowLayersPopover(false);
@@ -735,7 +751,18 @@ export function DrawingEditor({
         }
         if (selection || floatingRef.current) {
           commitFloatingSelection(true, true);
+          return;
         }
+        if (!isSizeModalOpen) {
+          if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+          else onClose();
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveDrawingRef.current();
         return;
       }
 
@@ -829,6 +856,10 @@ export function DrawingEditor({
   }, [
     showColorPopover,
     showLayersPopover,
+    showUnsavedPrompt,
+    isSizeModalOpen,
+    hasUnsavedChanges,
+    onClose,
     selection,
     hasClipboard,
     layers,
@@ -1396,6 +1427,7 @@ export function DrawingEditor({
       cellsY: config.cellsY,
     });
   };
+  handleSaveDrawingRef.current = handleSaveDrawing;
 
   const handleSelectTool = (nextTool: DrawTool) => {
     if (
@@ -1421,7 +1453,10 @@ export function DrawingEditor({
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              if (hasUnsavedChanges) setShowUnsavedPrompt(true);
+              else onClose();
+            }}
             aria-label="Close drawing editor"
             className="m3-motion w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/8 cursor-pointer"
           >
@@ -1495,7 +1530,7 @@ export function DrawingEditor({
             className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Done</span>
+            <span>{hasUnsavedChanges ? 'Guardar*' : 'Done'}</span>
           </button>
         </div>
       </header>
@@ -1943,6 +1978,21 @@ export function DrawingEditor({
         title="Canvas Settings"
         onClose={() => setIsSizeModalOpen(false)}
         onConfirm={handleResizeConfig}
+      />
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedPrompt}
+        targetLabel={`el dibujo "${name.trim() || 'New Drawing'}"`}
+        saveLabel="Guardar y cerrar"
+        onSaveAndExit={() => {
+          setShowUnsavedPrompt(false);
+          handleSaveDrawing();
+        }}
+        onDiscard={() => {
+          setShowUnsavedPrompt(false);
+          onClose();
+        }}
+        onCancel={() => setShowUnsavedPrompt(false)}
       />
     </div>
   );

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Archive,
   ArrowLeft,
   Database,
-  Download,
   FolderOpen,
   Grid3X3,
   LocateFixed,
   Lock,
+  Mail,
   Play,
   Plus,
   Settings,
@@ -21,7 +22,9 @@ import type {
   GameVariableGroup,
   GameVariableTable,
 } from '../types/project';
-import { downloadProjectExportFile } from '../utils/projectIo';
+import { createProjectBackup } from '../utils/projectBackups';
+import { BackupsModal } from './BackupsModal';
+import { FeedbackModal } from './FeedbackModal';
 import { GameRunModal } from './GameRunModal';
 import { GameUiEditorModal } from './GameUiEditorModal';
 import { MapGridCanvas } from './MapGridCanvas';
@@ -90,6 +93,10 @@ interface ProjectViewportProps {
     >
   ) => void;
   onDeleteMap: (mapId: string) => void;
+  onRestoreBackup?: (
+    restoredProject: GameProject,
+    restoredAssets: UniversalAsset[]
+  ) => Promise<void> | void;
 }
 
 interface MapDragState {
@@ -127,12 +134,15 @@ export function ProjectViewport({
   onUpdateMap,
   onUpdateMapData,
   onDeleteMap,
+  onRestoreBackup,
 }: ProjectViewportProps) {
   const [openedMapId, setOpenedMapId] = useState<string | null>(null);
   const [runModalMapId, setRunModalMapId] = useState<string | null>(null);
   const [isVariablesOpen, setIsVariablesOpen] = useState(false);
   const [isUiEditorOpen, setIsUiEditorOpen] = useState(false);
   const [isNewMapOpen, setIsNewMapOpen] = useState(false);
+  const [isBackupsOpen, setIsBackupsOpen] = useState(false);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [editingMap, setEditingMap] = useState<GameMap | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -330,7 +340,18 @@ export function ProjectViewport({
           onRunMap={() => setRunModalMapId(openedMap.id)}
           onSaveAsset={onSaveAsset}
           onDeleteAsset={onDeleteAsset}
-          onUpdateMapData={onUpdateMapData}
+          onUpdateMapData={(mapId, updates) => {
+            onUpdateMapData(mapId, updates);
+            const nextProj: GameProject = {
+              ...project,
+              maps: project.maps.map((m) => (m.id === mapId ? { ...m, ...updates } : m)),
+            };
+            void createProjectBackup(nextProj, universalAssets, {
+              kind: 'auto',
+              label: `Guardado de mapa (${openedMap.name})`,
+              throttleMs: 90_000,
+            });
+          }}
         />
 
         <GameRunModal
@@ -348,6 +369,15 @@ export function ProjectViewport({
           onClose={() => setIsVariablesOpen(false)}
           onSave={(variables, variableTables, variableGroups) => {
             onUpdateVariables(variables, variableTables, variableGroups);
+            void createProjectBackup(
+              { ...project, variables, variableTables, variableGroups },
+              universalAssets,
+              {
+                kind: 'auto',
+                label: 'Guardado de variables',
+                throttleMs: 90_000,
+              }
+            );
             setIsVariablesOpen(false);
           }}
         />
@@ -365,6 +395,15 @@ export function ProjectViewport({
           onClose={() => setIsUiEditorOpen(false)}
           onApply={(nextLayouts, nextActiveId) => {
             onUpdateUiLayouts?.(nextLayouts, nextActiveId);
+            void createProjectBackup(
+              { ...project, uiLayouts: nextLayouts, activeUiLayoutId: nextActiveId },
+              universalAssets,
+              {
+                kind: 'auto',
+                label: 'Guardado de interfaz (UI)',
+                throttleMs: 90_000,
+              }
+            );
             setIsUiEditorOpen(false);
           }}
         />
@@ -625,7 +664,7 @@ export function ProjectViewport({
       </div>
 
       {/* Floating Bottom-Left Action Stack / Pills */}
-      <div className="absolute bottom-4 left-3.5 z-20 flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-2">
+      <div className="absolute bottom-4 left-3.5 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100vw-9.5rem)]">
         <button
           type="button"
           disabled
@@ -638,11 +677,11 @@ export function ProjectViewport({
 
         <button
           type="button"
-          onClick={() => downloadProjectExportFile(project, universalAssets)}
+          onClick={() => setIsBackupsOpen(true)}
           className="m3-motion m3-press inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-[#1E222E]/92 backdrop-blur-md hover:bg-[#262B3A] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white text-xs font-medium shadow-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
         >
-          <Download className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
-          <span>Backup</span>
+          <Archive className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+          <span>Backups</span>
         </button>
 
         <button
@@ -661,6 +700,16 @@ export function ProjectViewport({
         >
           <Database className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
           <span>Variables</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsFeedbackOpen(true)}
+          title="Enviar errores, sugerencias o qué falta a atlas.yt.je@gmail.com"
+          className="m3-motion m3-press inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-[#1E222E]/92 backdrop-blur-md hover:bg-[#262B3A] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white text-xs font-medium shadow-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+        >
+          <Mail className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+          <span>Sugerencias</span>
         </button>
       </div>
 
@@ -720,6 +769,22 @@ export function ProjectViewport({
           onUpdateVariables(variables, variableTables, variableGroups);
           setIsVariablesOpen(false);
         }}
+      />
+
+      <BackupsModal
+        isOpen={isBackupsOpen}
+        project={project}
+        universalAssets={universalAssets}
+        onClose={() => setIsBackupsOpen(false)}
+        onRestoreBackup={(restoredProject, restoredAssets) =>
+          onRestoreBackup?.(restoredProject, restoredAssets)
+        }
+      />
+
+      <FeedbackModal
+        isOpen={isFeedbackOpen}
+        contextLabel={`Proyecto: ${project.name}`}
+        onClose={() => setIsFeedbackOpen(false)}
       />
     </div>
   );

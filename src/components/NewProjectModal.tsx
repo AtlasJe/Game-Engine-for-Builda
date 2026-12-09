@@ -113,6 +113,7 @@ export function NewProjectModal({ isOpen, onClose, onCreate }: NewProjectModalPr
               <ProjectThumbnail
                 textureFilter={textureFilter}
                 logoDataUrl={logoDataUrl}
+                projectName={name}
                 alt={name || 'Project logo'}
                 className="w-20 h-14 shrink-0"
               />
