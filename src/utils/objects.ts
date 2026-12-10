@@ -144,7 +144,7 @@ export function normalizeGameTeams(raw: GameTeam[] | undefined): GameTeam[] {
 export function createGameTeam(name: string, color?: string): GameTeam {
   return {
     id: `team-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    name: name.trim() || 'Equipo',
+    name: name.trim() || 'Team',
     color: color || TEAM_COLOR_PALETTE[Math.floor(Math.random() * TEAM_COLOR_PALETTE.length)],
   };
 }
@@ -154,7 +154,7 @@ export function resolveTeamLabel(
   teams: GameTeam[] | undefined
 ): string {
   const clean = (teamId ?? '').trim();
-  if (!clean) return 'Sin equipo';
+  if (!clean) return 'No team';
   const found = (teams ?? []).find(
     (t) => t.id === clean || t.name.toLowerCase() === clean.toLowerCase()
   );

@@ -593,7 +593,7 @@ export function GameUiEditorModal({
                 type="button"
                 onClick={() => handleAttemptClose('close')}
                 aria-label="Back to Map"
-                title="Volver al mapa"
+                title="Back to Map"
                 className="m3-motion m3-press w-10 h-10 rounded-full bg-[#171A23]/92 ring-1 ring-white/12 text-[#DAE2F9] hover:text-white hover:bg-[#232836] shadow-lg backdrop-blur-md flex items-center justify-center cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -601,7 +601,7 @@ export function GameUiEditorModal({
               {hasUnsavedChanges && (
                 <span className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#3A2910]/90 ring-1 ring-[#FBBF24]/40 text-[#FCD34D] text-[11px] font-semibold shadow">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#FBBF24]" />
-                  <span>Sin guardar</span>
+                  <span>Unsaved</span>
                 </span>
               )}
             </div>
@@ -670,7 +670,7 @@ export function GameUiEditorModal({
                 className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full whitespace-nowrap shrink-0 shadow-lg cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{hasUnsavedChanges ? 'Guardar UI*' : 'Guardar UI'}</span>
+                <span>{hasUnsavedChanges ? 'Save UI*' : 'Save UI'}</span>
               </button>
             </div>
           </div>
@@ -1253,7 +1253,7 @@ export function GameUiEditorModal({
 
                     {selectedElement.type === 'interact-button' && (
                       <p className="text-[10px] text-[#34D399]/90 leading-relaxed pt-0.5">
-                        Solo aparece en el juego cuando el jugador está cerca de un objeto con el componente Interacción.
+                        Only appears in-game when the player is near an object with the Interactable component.
                       </p>
                     )}
 
@@ -1959,9 +1959,9 @@ export function GameUiEditorModal({
 
       <UnsavedChangesModal
         isOpen={pendingExitAction !== null}
-        targetLabel={`la interfaz "${activeLayout.name}"`}
-        saveLabel="Guardar UI y salir"
-        discardLabel="Salir sin guardar"
+        targetLabel={`UI layout "${activeLayout.name}"`}
+        saveLabel="Save UI & exit"
+        discardLabel="Exit without saving"
         onSaveAndExit={() => {
           setPendingExitAction(null);
           onApply(layouts, activeLayout.id);

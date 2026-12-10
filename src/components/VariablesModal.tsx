@@ -1287,7 +1287,7 @@ export function VariablesModal({
               onClick={handleSaveAndClose}
               className="m3-motion m3-press h-9 px-5 text-xs font-semibold text-[#062E6F] bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full cursor-pointer"
             >
-              {hasUnsavedChanges ? 'Guardar cambios*' : 'Guardar cambios'}
+              {hasUnsavedChanges ? 'Save changes*' : 'Save changes'}
             </button>
           </div>
         </div>
@@ -1295,9 +1295,9 @@ export function VariablesModal({
 
       <UnsavedChangesModal
         isOpen={showUnsavedPrompt}
-        targetLabel="las variables y tablas"
-        saveLabel="Guardar y cerrar"
-        discardLabel="Salir sin guardar"
+        targetLabel="variables and tables"
+        saveLabel="Save & close"
+        discardLabel="Exit without saving"
         onSaveAndExit={() => {
           setShowUnsavedPrompt(false);
           handleSaveAndClose();

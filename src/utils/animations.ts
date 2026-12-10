@@ -56,7 +56,7 @@ export function createNamedAnimationClip(
 ): NamedAnimationClip {
   return {
     id: `anim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    name: name.trim() || 'Animación',
+    name: name.trim() || 'Animation',
     frames: [],
     fps: Math.max(1, Math.min(30, Math.round(fps))),
     loop,
@@ -110,7 +110,7 @@ export function normalizeObjectAnimations(
       const rawName =
         typeof item.name === 'string' && item.name.trim()
           ? item.name.trim()
-          : 'Animación';
+          : 'Animation';
       let name = rawName;
       let n = 2;
       while (seenNames.has(name.toLowerCase())) {
@@ -128,7 +128,7 @@ export function normalizeObjectAnimations(
     }
   } else if (raw) {
     const legacyCandidates: { key: keyof ObjectAnimationsConfig; label: string }[] = [
-      { key: 'decoration', label: 'Animación' },
+      { key: 'decoration', label: 'Animation' },
       { key: 'idle', label: 'Idle' },
       { key: 'move', label: 'Move' },
       { key: 'jump', label: 'Jump' },

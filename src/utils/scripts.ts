@@ -26,81 +26,81 @@ export interface ScriptTriggerMeta {
 export const SCRIPT_TRIGGERS: ScriptTriggerMeta[] = [
   {
     id: 'on-object-create',
-    label: 'Al crearse el objeto',
-    description: 'Se ejecuta una vez cuando aparece este objeto.',
+    label: 'On object created',
+    description: 'Runs once when this object spawns.',
     contexts: ['object'],
   },
   {
     id: 'on-object-destroy',
-    label: 'Al destruirse el objeto',
-    description: 'Se ejecuta cuando este objeto es destruido.',
+    label: 'On object destroyed',
+    description: 'Runs when this object is destroyed.',
     contexts: ['object'],
   },
   {
     id: 'on-map-create',
-    label: 'Al iniciarse el mapa',
-    description: 'Se ejecuta al crear el mapa por primera vez.',
+    label: 'On map start',
+    description: 'Runs when the map is created for the first time.',
     contexts: ['map', 'object'],
   },
   {
     id: 'on-player-enter',
-    label: 'Al entrar jugador al mapa',
-    description: 'Se ejecuta cuando el jugador entra en este mapa.',
+    label: 'On player enter map',
+    description: 'Runs when the player enters this map.',
     contexts: ['map'],
   },
   {
     id: 'on-player-exit',
-    label: 'Al salir jugador del mapa',
-    description: 'Se ejecuta cuando el jugador sale de este mapa.',
+    label: 'On player exit map',
+    description: 'Runs when the player exits this map.',
     contexts: ['map'],
   },
   {
     id: 'on-tick',
-    label: 'En cada fotograma',
-    description: 'Se ejecuta continuamente en cada frame (~60 FPS).',
+    label: 'Every frame',
+    description: 'Runs continuously on every frame (~60 FPS).',
     contexts: ['object', 'map', 'ui'],
   },
   {
     id: 'on-broadcast',
-    label: 'Al recibir broadcast',
-    description: 'Se ejecuta cuando se emite un mensaje global.',
+    label: 'On broadcast received',
+    description: 'Runs when a global broadcast message is emitted.',
     hasParam: true,
-    paramPlaceholder: 'mensaje',
+    paramPlaceholder: 'message',
     contexts: ['object', 'map', 'ui'],
   },
   {
     id: 'on-touch-down',
-    label: 'Al tocar',
-    description: 'Se ejecuta cuando se toca o presiona este objeto o botón.',
+    label: 'On touch',
+    description: 'Runs when this object or button is touched or pressed.',
     contexts: ['object', 'ui'],
     requiredComponent: 'touchable',
   },
   {
     id: 'on-touch-up',
-    label: 'Al soltar toque',
-    description: 'Se ejecuta al soltar el toque sobre este objeto o botón.',
+    label: 'On touch release',
+    description: 'Runs when touch is released over this object or button.',
     contexts: ['object', 'ui'],
     requiredComponent: 'touchable',
   },
   {
     id: 'on-interact',
-    label: 'Al interactuar',
-    description: 'Se ejecuta cuando el jugador interactúa dentro del radio.',
+    label: 'On interact',
+    description: 'Runs when the player interacts within range.',
     contexts: ['object'],
     requiredComponent: 'interaction',
   },
   {
     id: 'on-collision',
-    label: 'Al colisionar con',
-    description: 'Se ejecuta al tocar otro objeto, jugador o equipo.',
+    label: 'On collision with',
+    description: 'Runs when touching another object, player, or team.',
     hasParam: true,
     paramPlaceholder: 'any',
     contexts: ['object'],
   },
   {
     id: 'on-key-press',
-    label: 'Al presionar tecla',
-    description: 'Se ejecuta al pulsar una tecla (ej. Space, KeyE).',
+    label: 'On key press',
+    description: 'Runs when a key is pressed (e.g. Space, KeyE).',
     hasParam: true,
     paramPlaceholder: 'Space',
     contexts: ['object', 'map', 'ui'],
@@ -138,38 +138,38 @@ export const SCRIPT_ATTRIBUTE_OPTIONS: Record<
     { id: 'y', label: 'Y' },
     { id: 'vx', label: 'Vel X' },
     { id: 'vy', label: 'Vel Y' },
-    { id: 'facingX', label: 'Dirección (1 / -1)' },
-    { id: 'width', label: 'Ancho' },
-    { id: 'height', label: 'Alto' },
-    { id: 'moveSpeed', label: 'Velocidad' },
-    { id: 'jumpForce', label: 'Fuerza de Salto' },
-    { id: 'gravity', label: 'Gravedad' },
-    { id: 'opacity', label: 'Opacidad' },
+    { id: 'facingX', label: 'Facing (1 / -1)' },
+    { id: 'width', label: 'Width' },
+    { id: 'height', label: 'Height' },
+    { id: 'moveSpeed', label: 'Speed' },
+    { id: 'jumpForce', label: 'Jump Force' },
+    { id: 'gravity', label: 'Gravity' },
+    { id: 'opacity', label: 'Opacity' },
     { id: 'color', label: 'Color' },
-    { id: 'team', label: 'Equipo' },
-    { id: 'enabled', label: 'Activo' },
+    { id: 'team', label: 'Team' },
+    { id: 'enabled', label: 'Active' },
   ],
   player: [
     { id: 'x', label: 'Player X' },
     { id: 'y', label: 'Player Y' },
     { id: 'vx', label: 'Player Vel X' },
     { id: 'vy', label: 'Player Vel Y' },
-    { id: 'facingX', label: 'Player Dirección' },
-    { id: 'moveSpeed', label: 'Player Velocidad' },
-    { id: 'jumpForce', label: 'Player Salto' },
-    { id: 'team', label: 'Player Equipo' },
+    { id: 'facingX', label: 'Player Facing' },
+    { id: 'moveSpeed', label: 'Player Speed' },
+    { id: 'jumpForce', label: 'Player Jump' },
+    { id: 'team', label: 'Player Team' },
   ],
   map: [
     { id: 'score', label: 'Score' },
-    { id: 'time', label: 'Tiempo' },
-    { id: 'cameraZoom', label: 'Zoom Cámara' },
-    { id: 'cameraX', label: 'Cámara X' },
-    { id: 'cameraY', label: 'Cámara Y' },
-    { id: 'gravityScale', label: 'Gravedad Global' },
-    { id: 'backgroundColor', label: 'Color de Fondo' },
+    { id: 'time', label: 'Time' },
+    { id: 'cameraZoom', label: 'Camera Zoom' },
+    { id: 'cameraX', label: 'Camera X' },
+    { id: 'cameraY', label: 'Camera Y' },
+    { id: 'gravityScale', label: 'Global Gravity' },
+    { id: 'backgroundColor', label: 'Background Color' },
   ],
   system: [
-    { id: 'time', label: 'Tiempo' },
+    { id: 'time', label: 'Time' },
     { id: 'score', label: 'Score' },
   ],
 };
@@ -183,12 +183,12 @@ export interface ScriptCommandDef {
 export const SCRIPT_COMMAND_OPTIONS: ScriptCommandDef[] = [
   {
     id: 'broadcast',
-    label: 'enviar broadcast',
-    argKeys: [{ key: 'message', label: 'mensaje', defaultExpr: { kind: 'text', value: 'signal1' } }],
+    label: 'send broadcast',
+    argKeys: [{ key: 'message', label: 'message', defaultExpr: { kind: 'text', value: 'signal1' } }],
   },
   {
     id: 'move-by',
-    label: 'mover',
+    label: 'move by',
     argKeys: [
       { key: 'dx', label: 'dX', defaultExpr: { kind: 'number', value: 10 } },
       { key: 'dy', label: 'dY', defaultExpr: { kind: 'number', value: 0 } },
@@ -196,7 +196,7 @@ export const SCRIPT_COMMAND_OPTIONS: ScriptCommandDef[] = [
   },
   {
     id: 'set-position',
-    label: 'ir a X Y',
+    label: 'go to X Y',
     argKeys: [
       { key: 'x', label: 'X', defaultExpr: { kind: 'number', value: 0 } },
       { key: 'y', label: 'Y', defaultExpr: { kind: 'number', value: 0 } },
@@ -204,96 +204,96 @@ export const SCRIPT_COMMAND_OPTIONS: ScriptCommandDef[] = [
   },
   {
     id: 'jump',
-    label: 'saltar fuerza',
-    argKeys: [{ key: 'force', label: 'fuerza', defaultExpr: { kind: 'number', value: 320 } }],
+    label: 'jump force',
+    argKeys: [{ key: 'force', label: 'force', defaultExpr: { kind: 'number', value: 320 } }],
   },
   {
     id: 'change-map',
-    label: 'cambiar al mapa',
-    argKeys: [{ key: 'mapName', label: 'mapa', defaultExpr: { kind: 'text', value: 'Start' } }],
+    label: 'switch to map',
+    argKeys: [{ key: 'mapName', label: 'map', defaultExpr: { kind: 'text', value: 'Start' } }],
   },
   {
     id: 'reset-map',
-    label: 'reiniciar mapa actual',
+    label: 'restart current map',
     argKeys: [],
   },
   {
     id: 'show-ui',
-    label: 'mostrar UI',
+    label: 'show UI',
     argKeys: [{ key: 'elementName', label: 'UI', defaultExpr: { kind: 'text', value: '' } }],
   },
   {
     id: 'hide-ui',
-    label: 'ocultar UI',
+    label: 'hide UI',
     argKeys: [{ key: 'elementName', label: 'UI', defaultExpr: { kind: 'text', value: '' } }],
   },
   {
     id: 'set-ui-text',
-    label: 'texto de UI',
+    label: 'set UI text',
     argKeys: [
       { key: 'elementName', label: 'UI', defaultExpr: { kind: 'text', value: 'Text Label' } },
-      { key: 'text', label: 'texto', defaultExpr: { kind: 'text', value: 'Hola' } },
+      { key: 'text', label: 'text', defaultExpr: { kind: 'text', value: 'Hello' } },
     ],
   },
   {
     id: 'destroy-self',
-    label: 'destruir este objeto',
+    label: 'destroy this object',
     argKeys: [],
   },
   {
     id: 'destroy-other',
-    label: 'destruir el otro objeto',
+    label: 'destroy other object',
     argKeys: [],
   },
   {
     id: 'spawn-object',
-    label: 'crear objeto',
+    label: 'spawn object',
     argKeys: [
-      { key: 'objectName', label: 'objeto', defaultExpr: { kind: 'text', value: '' } },
+      { key: 'objectName', label: 'object', defaultExpr: { kind: 'text', value: '' } },
       { key: 'x', label: 'X', defaultExpr: { kind: 'number', value: 100 } },
       { key: 'y', label: 'Y', defaultExpr: { kind: 'number', value: 100 } },
     ],
   },
   {
     id: 'play-audio',
-    label: 'reproducir sonido',
+    label: 'play sound',
     argKeys: [{ key: 'audioName', label: 'audio', defaultExpr: { kind: 'text', value: '' } }],
   },
   {
     id: 'spawn-effect',
-    label: 'generar efecto',
+    label: 'spawn effect',
     argKeys: [
       { key: 'color', label: 'color', defaultExpr: { kind: 'color', value: '#FDE68A' } },
-      { key: 'count', label: 'cantidad', defaultExpr: { kind: 'number', value: 12 } },
+      { key: 'count', label: 'count', defaultExpr: { kind: 'number', value: 12 } },
     ],
   },
   {
     id: 'show-toast',
-    label: 'generar texto',
+    label: 'show text toast',
     argKeys: [
-      { key: 'text', label: 'texto', defaultExpr: { kind: 'text', value: 'Hola!' } },
+      { key: 'text', label: 'text', defaultExpr: { kind: 'text', value: 'Hello!' } },
       { key: 'color', label: 'color', defaultExpr: { kind: 'color', value: '#FFFFFF' } },
     ],
   },
   {
     id: 'watch-value',
-    label: 'vigilar valor (Watch)',
+    label: 'watch value (Watch)',
     argKeys: [
-      { key: 'label', label: 'nombre', defaultExpr: { kind: 'text', value: 'Valor' } },
-      { key: 'value', label: 'valor', defaultExpr: { kind: 'number', value: 0 } },
+      { key: 'label', label: 'name', defaultExpr: { kind: 'text', value: 'Value' } },
+      { key: 'value', label: 'value', defaultExpr: { kind: 'number', value: 0 } },
     ],
   },
   {
     id: 'set-game-var',
-    label: 'establecer variable',
+    label: 'set variable',
     argKeys: [
       { key: 'varName', label: 'variable', defaultExpr: { kind: 'text', value: '' } },
-      { key: 'value', label: 'valor', defaultExpr: { kind: 'number', value: 0 } },
+      { key: 'value', label: 'value', defaultExpr: { kind: 'number', value: 0 } },
     ],
   },
   {
     id: 'add-game-var',
-    label: 'sumar a variable',
+    label: 'add to variable',
     argKeys: [
       { key: 'varName', label: 'variable', defaultExpr: { kind: 'text', value: '' } },
       { key: 'delta', label: 'delta', defaultExpr: { kind: 'number', value: 1 } },
@@ -301,12 +301,12 @@ export const SCRIPT_COMMAND_OPTIONS: ScriptCommandDef[] = [
   },
   {
     id: 'set-table-cell',
-    label: 'establecer celda tabla',
+    label: 'set table cell',
     argKeys: [
-      { key: 'tableName', label: 'tabla', defaultExpr: { kind: 'text', value: '' } },
-      { key: 'row', label: 'fila', defaultExpr: { kind: 'number', value: 1 } },
+      { key: 'tableName', label: 'table', defaultExpr: { kind: 'text', value: '' } },
+      { key: 'row', label: 'row', defaultExpr: { kind: 'number', value: 1 } },
       { key: 'colName', label: 'col', defaultExpr: { kind: 'text', value: '' } },
-      { key: 'value', label: 'valor', defaultExpr: { kind: 'text', value: '' } },
+      { key: 'value', label: 'value', defaultExpr: { kind: 'text', value: '' } },
     ],
   },
 ];
@@ -324,7 +324,7 @@ export function createScriptBlock(
     type,
   };
   if (type === 'create-local-var' || type === 'set-local-var') {
-    base.varName = 'mi_variable';
+    base.varName = 'my_variable';
     base.expr = { kind: 'number', value: 0 };
   } else if (type === 'set-local-attr' || type === 'add-local-attr') {
     base.varName = '';
@@ -435,7 +435,7 @@ export function normalizeExpr(raw: unknown): ScriptExpr {
       return { kind: 'color', value: String(r.value ?? '#FFFFFF') };
     case 'local-var':
     case 'temp-var':
-      return { kind: 'local-var', name: String(r.name ?? 'mi_variable') };
+      return { kind: 'local-var', name: String(r.name ?? 'my_variable') };
     case 'game-var':
       return { kind: 'game-var', variableId: String(r.variableId ?? '') };
     case 'var':

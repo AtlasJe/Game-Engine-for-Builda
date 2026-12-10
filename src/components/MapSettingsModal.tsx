@@ -947,9 +947,9 @@ export function MapSettingsModal({
 
       <UnsavedChangesModal
         isOpen={showUnsavedPrompt}
-        targetLabel={`los ajustes de "${name || map.name}"`}
-        saveLabel="Guardar y cerrar"
-        discardLabel="Salir sin guardar"
+        targetLabel={`settings for "${name || map.name}"`}
+        saveLabel="Save & close"
+        discardLabel="Exit without saving"
         onSaveAndExit={() => {
           if (commitMapSettings()) {
             setShowUnsavedPrompt(false);

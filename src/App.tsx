@@ -600,7 +600,7 @@ export default function App() {
     if (currentProject) {
       void createProjectBackup(applyUpdates(currentProject), universalAssets, {
         kind: 'auto',
-        label: 'Guardado de ajustes del proyecto',
+        label: 'Project settings saved',
         throttleMs: 90_000,
       });
     }
@@ -1105,28 +1105,44 @@ export default function App() {
           }
         />
       ) : (
-        <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#11131A] text-[#E4E6F0]">
-          <header className="h-14 px-4 sm:px-6 bg-[#171A23] border-b border-white/8 flex items-center justify-between gap-3 sm:gap-6 shrink-0 min-w-0">
+        <div className="relative min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#11131A] text-[#E4E6F0]">
+          {/* Full-bleed edge-to-edge top background banner fused into #11131A */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-x-0 top-0 h-[230px] sm:h-[330px] lg:h-[420px] overflow-hidden z-0"
+          >
+            <img
+              src={`${import.meta.env.BASE_URL}banner.jpg`}
+              alt=""
+              className="w-full h-full object-cover object-center opacity-80"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#11131A]/70 via-[#11131A]/25 to-[#11131A]" />
+            <div className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#11131A] via-[#11131A]/85 to-transparent" />
+            <div className="absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-[#11131A]/60 to-transparent" />
+            <div className="absolute inset-y-0 right-0 w-24 bg-gradient-to-l from-[#11131A]/60 to-transparent" />
+          </div>
+
+          <header className="relative z-10 h-14 px-4 sm:px-6 bg-[#11131A]/45 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-3 sm:gap-6 shrink-0 min-w-0">
             <div className="flex items-center gap-2 shrink-0">
-              <span className="font-display text-base font-bold tracking-tight text-[#E4E6F0] whitespace-nowrap">
+              <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap drop-shadow-sm">
                 Aether
               </span>
             </div>
 
-            <span className="hidden xs:inline sm:inline text-xs text-[#9CA4BA] whitespace-nowrap shrink-0">
+            <span className="hidden xs:inline sm:inline text-xs text-[#DAE2F9]/85 whitespace-nowrap shrink-0">
               Projects <span aria-hidden="true">·</span>{' '}
-              <span className="font-mono tabular-nums text-[#E4E6F0]">{projects.length}</span>
+              <span className="font-mono tabular-nums text-white">{projects.length}</span>
             </span>
 
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsFeedbackOpen(true)}
-                title="Enviar errores, sugerencias o qué falta a atlas.yt.je@gmail.com"
-                className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3 sm:px-3.5 bg-[#1E222E] hover:bg-[#262B3A] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
+                title="Send bugs, suggestions, or missing features to atlas.yt.je@gmail.com"
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3 sm:px-3.5 bg-[#1E222E]/85 hover:bg-[#262B3A] backdrop-blur-md ring-1 ring-white/10 text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
               >
                 <Mail className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Sugerencias</span>
+                <span className="hidden sm:inline">Feedback</span>
               </button>
 
               <button
@@ -1140,8 +1156,8 @@ export default function App() {
             </div>
           </header>
 
-          <div className="flex-1 flex flex-col min-h-0 min-w-0">
-            <div className="px-4 sm:px-6 py-3 bg-[#141720] border-b border-white/6 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative z-10 flex-1 flex flex-col min-h-0 min-w-0">
+            <div className="px-4 sm:px-6 py-3 bg-[#11131A]/35 backdrop-blur-sm border-b border-white/8 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
                 <div className="relative flex-1 min-w-[160px] max-w-xs">
                   <Search
@@ -1155,7 +1171,7 @@ export default function App() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Filter projects... (/)"
                     aria-label="Filter projects"
-                    className="m3-motion w-full h-9 pl-10 pr-8 bg-[#1E222E] hover:bg-[#232836] focus:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] placeholder:text-[#7D859B] focus:outline-none"
+                    className="m3-motion w-full h-9 pl-10 pr-8 bg-[#1E222E]/88 hover:bg-[#232836] focus:bg-[#262B3A] backdrop-blur-md border border-white/10 focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] placeholder:text-[#7D859B] focus:outline-none"
                   />
                   {searchQuery && (
                     <button
@@ -1173,7 +1189,7 @@ export default function App() {
                 </div>
 
                 <div
-                  className="flex items-center bg-[#1E222E] rounded-full p-1 gap-0.5 shrink-0"
+                  className="flex items-center bg-[#1E222E]/88 backdrop-blur-md ring-1 ring-white/10 rounded-full p-1 gap-0.5 shrink-0"
                   role="group"
                   aria-label="Filter projects"
                 >
@@ -1211,7 +1227,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => importInputRef.current?.click()}
-                  className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#1E222E] hover:bg-[#262B3A] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+                  className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#1E222E]/88 hover:bg-[#262B3A] backdrop-blur-md ring-1 ring-white/10 text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Import</span>
@@ -1220,21 +1236,21 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsAssetManagerOpen(true)}
-                  className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#2F374B] hover:bg-[#384259] text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer"
+                  className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#2F374B]/90 hover:bg-[#384259] backdrop-blur-md ring-1 ring-white/10 text-xs font-medium text-[#DAE2F9] hover:text-white rounded-full whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="tabular-nums">Assets ({universalAssets.length})</span>
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <label htmlFor="sort-select" className="text-xs text-[#9CA4BA] whitespace-nowrap">
+                  <label htmlFor="sort-select" className="text-xs text-[#DAE2F9]/80 whitespace-nowrap">
                     Sort:
                   </label>
                   <select
                     id="sort-select"
                     value={sortOrder}
                     onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                    className="m3-motion h-9 px-3 bg-[#1E222E] hover:bg-[#262B3A] border border-transparent focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] focus:outline-none cursor-pointer"
+                    className="m3-motion h-9 px-3 bg-[#1E222E]/88 hover:bg-[#262B3A] backdrop-blur-md border border-white/10 focus:border-[#A8C7FA] rounded-full text-xs text-[#E4E6F0] focus:outline-none cursor-pointer"
                   >
                     <option value="recent">Last opened</option>
                     <option value="name">Name</option>
@@ -1264,32 +1280,10 @@ export default function App() {
               </div>
             )}
 
-
-
             <div className="flex-1 w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row min-h-0 p-4 sm:p-5 gap-4">
               <main className="flex-1 min-w-0 overflow-y-auto space-y-4">
-                {/* GDevelop-Style In-Page Dashboard Hero Card with Image Background */}
-                <div className="relative w-full rounded-3xl overflow-hidden shadow-xl p-6 sm:p-10 flex flex-col justify-end gap-3 shrink-0 min-h-[220px] sm:min-h-[260px]">
-                  <img
-                    src="/banner.jpg"
-                    alt="Aether Studio Banner"
-                    className="absolute inset-0 w-full h-full object-cover object-center"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#11131A]/95 via-[#11131A]/65 to-transparent pointer-events-none" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#11131A] via-transparent to-transparent pointer-events-none" />
-
-                  <div className="relative z-10 max-w-xl space-y-2">
-                    <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-white leading-tight drop-shadow-md">
-                      Crea, anima y programa tus propios juegos en 2D
-                    </h1>
-                    <p className="text-xs sm:text-sm text-[#DAE2F9] leading-relaxed drop-shadow">
-                      Diseña mundos interactivos, edita mapas por capas y escribe scripts visuales con total libertad.
-                    </p>
-                  </div>
-                </div>
-
                 {projects.length === 0 ? (
-                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] border border-white/8 text-center space-y-3">
+                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23]/92 backdrop-blur-md border border-white/10 text-center space-y-3 shadow-xl">
                     <p className="font-display text-base font-semibold text-[#E4E6F0]">
                       No saved projects
                     </p>
@@ -1306,7 +1300,7 @@ export default function App() {
                     </button>
                   </div>
                 ) : filteredProjects.length === 0 ? (
-                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23] border border-white/8 text-center space-y-3">
+                  <div className="max-w-md mx-auto mt-10 p-8 rounded-3xl bg-[#171A23]/92 backdrop-blur-md border border-white/10 text-center space-y-3 shadow-xl">
                     <p className="font-display text-base font-semibold text-[#E4E6F0]">
                       No matches found
                     </p>
@@ -1340,10 +1334,10 @@ export default function App() {
                               handleOpenProject(project.id);
                             }
                           }}
-                          className={`group m3-motion px-3.5 sm:px-4 py-3 rounded-2xl flex items-center justify-between gap-3 sm:gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA] ${
+                          className={`group m3-motion px-3.5 sm:px-4 py-3 rounded-2xl flex items-center justify-between gap-3 sm:gap-4 cursor-pointer backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA] ${
                             isSelected
-                              ? 'bg-[#212736] border border-[#A8C7FA]/45 shadow-md'
-                              : 'bg-[#171A23] border border-white/6 hover:bg-[#1D222F]'
+                              ? 'bg-[#212736]/95 border border-[#A8C7FA]/50 shadow-md'
+                              : 'bg-[#171A23]/88 border border-white/8 hover:bg-[#1D222F]/95'
                           }`}
                         >
                           <div className="flex items-center gap-3.5 min-w-0 flex-1">
@@ -1433,7 +1427,7 @@ export default function App() {
               </main>
 
               <aside
-                className="w-full lg:w-[320px] shrink-0 bg-[#171A23] border border-white/8 rounded-2xl p-5 flex flex-col justify-between gap-5"
+                className="w-full lg:w-[320px] shrink-0 bg-[#171A23]/92 backdrop-blur-md border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-5 shadow-xl"
                 aria-label="Selected project details"
               >
                 {selectedProject ? (
@@ -1595,7 +1589,7 @@ export default function App() {
 
       <FeedbackModal
         isOpen={isFeedbackOpen}
-        contextLabel={selectedProject ? `Proyecto: ${selectedProject.name}` : 'Panel principal'}
+        contextLabel={selectedProject ? `Project: ${selectedProject.name}` : 'Dashboard'}
         onClose={() => setIsFeedbackOpen(false)}
       />
     </>

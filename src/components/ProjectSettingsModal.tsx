@@ -602,10 +602,10 @@ export function ProjectSettingsModal({
               <div className="space-y-4">
                 <div className="space-y-1">
                   <h3 className="font-display text-sm font-semibold text-white">
-                    Equipos personalizados
+                    Custom Teams
                   </h3>
                   <p className="text-xs text-[#9CA4BA] leading-relaxed">
-                    No hay equipos predeterminados. Crea tus propios equipos para usarlos en batallas, colisiones y sensores.
+                    There are no preset teams. Create your own teams to use in battles, collisions, and sensors.
                   </p>
                 </div>
 
@@ -615,7 +615,7 @@ export function ProjectSettingsModal({
                       type="color"
                       value={newTeamColor}
                       onChange={(e) => setNewTeamColor(e.target.value.toUpperCase())}
-                      aria-label="Color del nuevo equipo"
+                      aria-label="New team color"
                       className="w-9 h-9 bg-transparent border border-white/15 rounded-xl cursor-pointer shrink-0"
                     />
                     <input
@@ -635,14 +635,14 @@ export function ProjectSettingsModal({
                           );
                         }
                       }}
-                      placeholder="Nombre del equipo (ej. Enemy, Aliado)..."
+                      placeholder="Team name (e.g. Enemy, Ally)..."
                       maxLength={32}
                       className="flex-1 h-9 px-3 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white placeholder:text-[#747B90] focus:outline-none focus:border-[#A8C7FA]"
                     />
                     <button
                       type="button"
                       onClick={() => {
-                        const trimmed = newTeamName.trim() || `Equipo ${teams.length + 1}`;
+                        const trimmed = newTeamName.trim() || `Team ${teams.length + 1}`;
                         const created = createGameTeam(trimmed, newTeamColor);
                         setTeams((prev) => [...prev, created]);
                         setNewTeamName('');
@@ -653,7 +653,7 @@ export function ProjectSettingsModal({
                       className="m3-motion m3-press inline-flex items-center gap-1 h-9 px-3.5 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Crear</span>
+                      <span>Create</span>
                     </button>
                   </div>
 
@@ -663,7 +663,7 @@ export function ProjectSettingsModal({
                         key={swatch}
                         type="button"
                         onClick={() => setNewTeamColor(swatch)}
-                        aria-label={`Elegir color ${swatch}`}
+                        aria-label={`Choose color ${swatch}`}
                         style={{ backgroundColor: swatch }}
                         className={`w-5 h-5 rounded-full cursor-pointer ${
                           newTeamColor.toUpperCase() === swatch.toUpperCase()
@@ -677,7 +677,7 @@ export function ProjectSettingsModal({
 
                 {teams.length === 0 ? (
                   <div className="p-4 rounded-2xl bg-[#11131A] ring-1 ring-white/8 text-center text-xs text-[#9CA4BA]">
-                    Aún no hay equipos creados. Crea uno arriba para asignarlo a tus objetos.
+                    No teams created yet. Create one above to assign it to your objects.
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -698,7 +698,7 @@ export function ProjectSettingsModal({
                               )
                             )
                           }
-                          aria-label={`Color de ${tm.name}`}
+                          aria-label={`Color for ${tm.name}`}
                           className="w-7 h-7 bg-transparent border border-white/15 rounded-lg cursor-pointer shrink-0"
                         />
                         <input
@@ -715,13 +715,13 @@ export function ProjectSettingsModal({
                             setTeams((prev) =>
                               prev.map((item) =>
                                 item.id === tm.id
-                                  ? { ...item, name: item.name.trim() || 'Equipo' }
+                                  ? { ...item, name: item.name.trim() || 'Team' }
                                   : item
                               )
                             )
                           }
                           maxLength={32}
-                          aria-label={`Nombre del equipo ${tm.name}`}
+                          aria-label={`Team name ${tm.name}`}
                           className="flex-1 min-w-0 h-8 px-2.5 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-[#A8C7FA]"
                         />
                         <button
@@ -729,7 +729,7 @@ export function ProjectSettingsModal({
                           onClick={() =>
                             setTeams((prev) => prev.filter((item) => item.id !== tm.id))
                           }
-                          aria-label={`Eliminar equipo ${tm.name}`}
+                          aria-label={`Delete team ${tm.name}`}
                           className="w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24] cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -753,7 +753,7 @@ export function ProjectSettingsModal({
                 type="submit"
                 className="m3-motion m3-press h-9 px-5 text-xs font-semibold text-[#062E6F] bg-[#A8C7FA] hover:bg-[#C2D8FC] rounded-full cursor-pointer"
               >
-                {hasUnsavedChanges ? 'Guardar*' : 'Guardar'}
+                {hasUnsavedChanges ? 'Save*' : 'Save'}
               </button>
             </div>
           </form>
@@ -778,9 +778,9 @@ export function ProjectSettingsModal({
 
       <UnsavedChangesModal
         isOpen={showUnsavedPrompt}
-        targetLabel={`los ajustes de "${name || project.name}"`}
-        saveLabel="Guardar y cerrar"
-        discardLabel="Salir sin guardar"
+        targetLabel={`settings for "${name || project.name}"`}
+        saveLabel="Save & close"
+        discardLabel="Exit without saving"
         onSaveAndExit={() => {
           commitProjectSettings();
           setShowUnsavedPrompt(false);

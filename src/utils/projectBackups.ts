@@ -152,7 +152,7 @@ export async function createProjectBackup(
     projectName: project.name,
     label:
       options?.label?.trim() ||
-      (kind === 'manual' ? 'Copia manual' : 'Guardado automático'),
+      (kind === 'manual' ? 'Manual backup' : 'Auto-save'),
     kind,
     createdAt: now,
     mapCount: project.maps.length,

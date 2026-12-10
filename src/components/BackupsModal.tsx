@@ -37,7 +37,7 @@ interface BackupsModalProps {
 
 function formatBackupDate(iso: string): string {
   try {
-    return new Date(iso).toLocaleString('es-ES', {
+    return new Date(iso).toLocaleString('en-US', {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -95,14 +95,14 @@ export function BackupsModal({
   if (!isOpen) return null;
 
   const handleCreateManualBackup = async () => {
-    const label = labelInput.trim() || `Copia manual`;
+    const label = labelInput.trim() || 'Manual backup';
     const created = await createProjectBackup(project, universalAssets, {
       kind: 'manual',
       label,
     });
     if (created) {
       setLabelInput('');
-      setNotice({ kind: 'ok', text: `Copia "${created.label}" creada.` });
+      setNotice({ kind: 'ok', text: `Backup "${created.label}" created.` });
       await refreshBackups();
     }
   };
@@ -110,13 +110,13 @@ export function BackupsModal({
   const handleRestoreEntry = async (entry: ProjectBackupEntry) => {
     await createProjectBackup(project, universalAssets, {
       kind: 'auto',
-      label: 'Antes de restaurar',
+      label: 'Before restore',
     });
     await onRestoreBackup(entry.archive.project, entry.archive.assets ?? []);
     setConfirmRestoreId(null);
     setNotice({
       kind: 'ok',
-      text: `Proyecto restaurado desde "${entry.label}".`,
+      text: `Project restored from "${entry.label}".`,
     });
     await refreshBackups();
   };
@@ -130,7 +130,7 @@ export function BackupsModal({
         await parseProjectArchiveFile(file);
       await createProjectBackup(project, universalAssets, {
         kind: 'auto',
-        label: 'Antes de importar backup',
+        label: 'Before importing backup',
       });
       await onRestoreBackup(
         {
@@ -141,13 +141,13 @@ export function BackupsModal({
       );
       setNotice({
         kind: 'ok',
-        text: `Archivo "${file.name}" restaurado en este proyecto.`,
+        text: `File "${file.name}" restored into this project.`,
       });
       await refreshBackups();
     } catch (err) {
       setNotice({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo leer el archivo de backup.',
+        text: err instanceof Error ? err.message : 'Could not read backup file.',
       });
     }
   };
@@ -157,7 +157,7 @@ export function BackupsModal({
       className="fixed inset-0 z-[110] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Copias de seguridad del proyecto"
+      aria-label="Project backups"
       onClick={onClose}
     >
       <div
@@ -171,10 +171,10 @@ export function BackupsModal({
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-sm font-bold text-white truncate">
-                Backups de {project.name}
+                Backups for {project.name}
               </h2>
               <p className="text-[11px] text-[#9CA4BA] truncate">
-                Crea puntos de restauración locales o exporta/importa archivos completos
+                Create local restore points or export/import full archive files
               </p>
             </div>
           </div>
@@ -182,7 +182,7 @@ export function BackupsModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar"
+            aria-label="Close"
             className="w-8 h-8 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -201,7 +201,7 @@ export function BackupsModal({
                   void handleCreateManualBackup();
                 }
               }}
-              placeholder="Nombre de la copia (ej. Antes de editar jefe)..."
+              placeholder="Backup name (e.g. Before boss edit)..."
               maxLength={60}
               className="flex-1 h-9 px-3.5 rounded-xl bg-[#11131A] border border-white/10 focus:border-[#A8C7FA] text-xs text-white placeholder:text-[#6F7790] focus:outline-none"
             />
@@ -211,7 +211,7 @@ export function BackupsModal({
               className="m3-motion m3-press h-9 px-4 rounded-full bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Crear backup</span>
+              <span>Create backup</span>
             </button>
           </div>
 
@@ -222,7 +222,7 @@ export function BackupsModal({
               className="m3-motion m3-press h-8 px-3.5 rounded-full bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-[#A8C7FA]" aria-hidden="true" />
-              <span>Exportar archivo (.json)</span>
+              <span>Export file (.json)</span>
             </button>
 
             <input
@@ -238,7 +238,7 @@ export function BackupsModal({
               className="m3-motion m3-press h-8 px-3.5 rounded-full bg-[#262B3A] hover:bg-[#303749] text-xs font-medium text-[#DAE2F9] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-[#A8C7FA]" aria-hidden="true" />
-              <span>Restaurar desde archivo</span>
+              <span>Restore from file</span>
             </button>
           </div>
 
@@ -264,10 +264,10 @@ export function BackupsModal({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-2.5">
           {loading ? (
-            <p className="text-xs text-[#9CA4BA] text-center py-8">Cargando copias...</p>
+            <p className="text-xs text-[#9CA4BA] text-center py-8">Loading backups...</p>
           ) : backups.length === 0 ? (
             <p className="text-xs text-[#9CA4BA] text-center py-8 leading-relaxed">
-              Aún no hay copias guardadas para este proyecto. Crea una copia manual o guarda cambios en tus mapas y UI para generar respaldos automáticos.
+              No backups saved for this project yet. Create a manual backup or save changes in your maps and UI to generate automatic backups.
             </p>
           ) : (
             backups.map((entry) => {
@@ -298,9 +298,13 @@ export function BackupsModal({
                         {formatBackupDate(entry.createdAt)}
                       </span>
                       <span>·</span>
-                      <span>{entry.mapCount} mapa(s)</span>
+                      <span>
+                        {entry.mapCount} {entry.mapCount === 1 ? 'map' : 'maps'}
+                      </span>
                       <span>·</span>
-                      <span>{entry.assetCount} asset(s)</span>
+                      <span>
+                        {entry.assetCount} {entry.assetCount === 1 ? 'asset' : 'assets'}
+                      </span>
                     </div>
                   </div>
 
@@ -313,14 +317,14 @@ export function BackupsModal({
                           className="h-8 px-3 rounded-full bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Check className="w-3 h-3" />
-                          <span>Confirmar</span>
+                          <span>Confirm</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmRestoreId(null)}
                           className="h-8 px-2.5 rounded-full bg-[#262B3A] hover:bg-[#303749] text-[#DAE2F9] text-[11px] font-medium cursor-pointer"
                         >
-                          Cancelar
+                          Cancel
                         </button>
                       </>
                     ) : (
@@ -328,17 +332,17 @@ export function BackupsModal({
                         <button
                           type="button"
                           onClick={() => setConfirmRestoreId(entry.id)}
-                          title="Restaurar este backup"
+                          title="Restore this backup"
                           className="h-8 px-3 rounded-full bg-[#244075] hover:bg-[#2D4F91] text-[#D6E3FF] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <RotateCcw className="w-3 h-3" />
-                          <span>Restaurar</span>
+                          <span>Restore</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => downloadBackupEntry(entry)}
-                          title="Descargar archivo .json"
-                          aria-label={`Descargar backup ${entry.label}`}
+                          title="Download .json file"
+                          aria-label={`Download backup ${entry.label}`}
                           className="w-8 h-8 rounded-full bg-[#262B3A] hover:bg-[#303749] text-[#DAE2F9] hover:text-white flex items-center justify-center cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -349,8 +353,8 @@ export function BackupsModal({
                             await deleteProjectBackup(entry.id);
                             await refreshBackups();
                           }}
-                          title="Eliminar backup"
-                          aria-label={`Eliminar backup ${entry.label}`}
+                          title="Delete backup"
+                          aria-label={`Delete backup ${entry.label}`}
                           className="w-8 h-8 rounded-full bg-[#262B3A] hover:bg-[#5C1E24] text-[#9CA4BA] hover:text-[#FFDAD6] flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

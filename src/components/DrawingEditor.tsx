@@ -1530,7 +1530,7 @@ export function DrawingEditor({
             className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{hasUnsavedChanges ? 'Guardar*' : 'Done'}</span>
+            <span>{hasUnsavedChanges ? 'Save*' : 'Done'}</span>
           </button>
         </div>
       </header>
@@ -1982,8 +1982,8 @@ export function DrawingEditor({
 
       <UnsavedChangesModal
         isOpen={showUnsavedPrompt}
-        targetLabel={`el dibujo "${name.trim() || 'New Drawing'}"`}
-        saveLabel="Guardar y cerrar"
+        targetLabel={`drawing "${name.trim() || 'New Drawing'}"`}
+        saveLabel="Save & close"
         onSaveAndExit={() => {
           setShowUnsavedPrompt(false);
           handleSaveDrawing();

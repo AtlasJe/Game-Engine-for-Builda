@@ -562,7 +562,7 @@ export function ObjectMapEditor({
             </span>
             {hasUnsavedChanges && (
               <span
-                title="Cambios sin guardar"
+                title="Unsaved changes"
                 className="w-2 h-2 rounded-full bg-[#FBBF24] shrink-0"
               />
             )}
@@ -899,9 +899,9 @@ export function ObjectMapEditor({
 
       <UnsavedChangesModal
         isOpen={showUnsavedPrompt}
-        targetLabel={`el objeto "${name || meta.label}"`}
-        saveLabel="Guardar y salir"
-        discardLabel="Salir sin guardar"
+        targetLabel={`object "${name || meta.label}"`}
+        saveLabel="Save & exit"
+        discardLabel="Exit without saving"
         onSaveAndExit={() => {
           setShowUnsavedPrompt(false);
           void handleSaveObject();

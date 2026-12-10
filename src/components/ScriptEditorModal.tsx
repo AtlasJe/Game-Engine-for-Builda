@@ -97,31 +97,31 @@ interface CategoryDef {
 }
 
 const SCRATCH_CATEGORIES: CategoryDef[] = [
-  { id: 'events', label: 'Eventos', color: '#FFBF00', border: '#CC9900' },
+  { id: 'events', label: 'Events', color: '#FFBF00', border: '#CC9900' },
   { id: 'control', label: 'Control', color: '#FFAB19', border: '#CF8B17' },
-  { id: 'execute', label: 'Ejecutar', color: '#9966FF', border: '#774DCB' },
-  { id: 'sensors', label: 'Sensores', color: '#5CB1D6', border: '#2E8EB8' },
-  { id: 'operators', label: 'Operadores', color: '#59C059', border: '#389438' },
-  { id: 'local-attrs', label: 'Locales', color: '#EC4899', border: '#BE185D', group: 'Atributos' },
-  { id: 'attr-self', label: 'Self', color: '#4C97FF', border: '#3373CC', group: 'Atributos' },
-  { id: 'attr-player', label: 'Player', color: '#10B981', border: '#059669', group: 'Atributos' },
-  { id: 'attr-map', label: 'Map', color: '#9966FF', border: '#774DCB', group: 'Atributos' },
+  { id: 'execute', label: 'Execute', color: '#9966FF', border: '#774DCB' },
+  { id: 'sensors', label: 'Sensors', color: '#5CB1D6', border: '#2E8EB8' },
+  { id: 'operators', label: 'Operators', color: '#59C059', border: '#389438' },
+  { id: 'local-attrs', label: 'Local', color: '#EC4899', border: '#BE185D', group: 'Attributes' },
+  { id: 'attr-self', label: 'Self', color: '#4C97FF', border: '#3373CC', group: 'Attributes' },
+  { id: 'attr-player', label: 'Player', color: '#10B981', border: '#059669', group: 'Attributes' },
+  { id: 'attr-map', label: 'Map', color: '#9966FF', border: '#774DCB', group: 'Attributes' },
   { id: 'variables', label: 'Variables', color: '#FF8C1A', border: '#DB6E00' },
 ];
 
 const TRIGGER_LABELS_ES: Record<ScriptTriggerType, string> = {
-  'on-object-create': 'al crearse el objeto',
-  'on-object-destroy': 'al destruirse el objeto',
-  'on-map-create': 'al iniciarse el mapa',
-  'on-player-enter': 'al entrar el jugador al mapa',
-  'on-player-exit': 'al salir el jugador del mapa',
-  'on-tick': 'en cada fotograma (Every Frame)',
-  'on-broadcast': 'al recibir broadcast',
-  'on-touch-down': 'al tocar (On Touch)',
-  'on-touch-up': 'al soltar toque (On Release)',
-  'on-collision': 'al colisionar con',
-  'on-interact': 'al interactuar',
-  'on-key-press': 'al presionar tecla',
+  'on-object-create': 'when object created',
+  'on-object-destroy': 'when object destroyed',
+  'on-map-create': 'when map starts',
+  'on-player-enter': 'when player enters map',
+  'on-player-exit': 'when player exits map',
+  'on-tick': 'every frame',
+  'on-broadcast': 'when receiving broadcast',
+  'on-touch-down': 'on touch',
+  'on-touch-up': 'on touch release',
+  'on-collision': 'on collision with',
+  'on-interact': 'on interact',
+  'on-key-press': 'when key pressed',
 };
 
 const SCOPE_LABELS: Record<ScriptTargetScope, string> = {
@@ -139,39 +139,39 @@ const SCOPE_COLORS: Record<ScriptTargetScope, { bg: string; border: string }> = 
 };
 
 const COMMAND_LABELS_ES: Partial<Record<ScriptCommandId, string>> = {
-  broadcast: 'enviar broadcast',
-  'move-by': 'mover',
-  'set-position': 'ir a',
-  jump: 'saltar con fuerza',
-  'change-map': 'cambiar al mapa',
-  'reset-map': 'reiniciar mapa actual',
-  'show-ui': 'mostrar UI',
-  'hide-ui': 'ocultar UI',
-  'set-ui-text': 'texto de UI',
-  'destroy-self': 'destruir este objeto',
-  'destroy-other': 'destruir el otro objeto',
-  'spawn-object': 'crear objeto',
-  'play-audio': 'reproducir sonido',
-  'spawn-effect': 'generar efecto',
-  'show-toast': 'generar texto',
-  'watch-value': 'vigilar valor',
-  'set-game-var': 'establecer variable',
-  'add-game-var': 'sumar a variable',
-  'set-table-cell': 'establecer celda tabla',
+  broadcast: 'send broadcast',
+  'move-by': 'move by',
+  'set-position': 'go to',
+  jump: 'jump with force',
+  'change-map': 'change to map',
+  'reset-map': 'reset current map',
+  'show-ui': 'show UI',
+  'hide-ui': 'hide UI',
+  'set-ui-text': 'set UI text',
+  'destroy-self': 'destroy this object',
+  'destroy-other': 'destroy other object',
+  'spawn-object': 'spawn object',
+  'play-audio': 'play audio',
+  'spawn-effect': 'spawn effect',
+  'show-toast': 'show floating text',
+  'watch-value': 'watch value',
+  'set-game-var': 'set variable',
+  'add-game-var': 'add to variable',
+  'set-table-cell': 'set table cell',
 };
 
 const KEY_OPTION_LIST = [
-  { value: 'Space', label: 'Espacio (Space)' },
+  { value: 'Space', label: 'Space' },
   { value: 'KeyW', label: 'W' },
   { value: 'KeyA', label: 'A' },
   { value: 'KeyS', label: 'S' },
   { value: 'KeyD', label: 'D' },
   { value: 'KeyE', label: 'E' },
   { value: 'KeyF', label: 'F' },
-  { value: 'ArrowUp', label: 'Flecha Arriba' },
-  { value: 'ArrowDown', label: 'Flecha Abajo' },
-  { value: 'ArrowLeft', label: 'Flecha Izquierda' },
-  { value: 'ArrowRight', label: 'Flecha Derecha' },
+  { value: 'ArrowUp', label: 'Arrow Up' },
+  { value: 'ArrowDown', label: 'Arrow Down' },
+  { value: 'ArrowLeft', label: 'Arrow Left' },
+  { value: 'ArrowRight', label: 'Arrow Right' },
   { value: 'ShiftLeft', label: 'Shift' },
 ];
 
@@ -363,7 +363,7 @@ function insertBlocksAt(
 }
 
 function collectLocalVarNames(scripts: ObjectScript[]): string[] {
-  const names = new Set<string>(['mi_variable']);
+  const names = new Set<string>(['my_variable']);
   const walkBlocks = (blocks: ScriptBlock[]) => {
     for (const b of blocks) {
       if (b.varName?.trim()) names.add(b.varName.trim());
@@ -1536,7 +1536,7 @@ export function ScriptEditorModal({
     options,
     onSelect,
     accentColor,
-    placeholder = 'elegir',
+    placeholder = 'select',
     readonly = false,
     pillClass = 'bg-black/20 border border-white/25',
   }: {
@@ -1753,13 +1753,13 @@ export function ScriptEditorModal({
           {...dropAttrs}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => updateThisExpr({ kind: 'boolean', value: !activeExpr.value })}
-          title="Clic para alternar verdadero/falso o arrastra una condición aquí"
+          title="Click to toggle true/false or drag a condition here"
           style={{ clipPath: HEX_CLIP }}
           className={`inline-flex items-center justify-center min-w-[46px] h-[22px] px-2.5 text-[10px] font-bold bg-black/25 hover:bg-black/35 cursor-pointer transition ${
             activeExpr.value ? 'text-white/60' : 'text-[#FCA5A5]'
           } ${highlightRing}`}
         >
-          {activeExpr.value ? 'verdadero' : 'falso'}
+          {activeExpr.value ? 'true' : 'false'}
         </button>
       );
     }
@@ -1793,7 +1793,7 @@ export function ScriptEditorModal({
         case 'boolean':
           return (
             <span className="text-[11px] font-bold">
-              {activeExpr.value ? 'verdadero' : 'falso'}
+              {activeExpr.value ? 'true' : 'false'}
             </span>
           );
         case 'local-var':
@@ -1816,11 +1816,11 @@ export function ScriptEditorModal({
                 value: activeExpr.name,
                 options:
                   ownerLocalAttributes.length === 0
-                    ? [{ value: '', label: '(crea un atributo)' }]
+                    ? [{ value: '', label: '(create an attribute)' }]
                     : ownerLocalAttributes.map((a) => ({ value: a.name, label: a.name })),
                 onSelect: (val) => updateThisExpr({ kind: 'local-attr', name: val }),
                 accentColor: '#EC4899',
-                placeholder: '(crea un atributo)',
+                placeholder: '(create an attribute)',
                 readonly,
                 pillClass: 'bg-black/15 border border-white/20',
               })}
@@ -1831,11 +1831,11 @@ export function ScriptEditorModal({
             value: activeExpr.variableId,
             options:
               variables.length === 0
-                ? [{ value: '', label: '(sin variables)' }]
+                ? [{ value: '', label: '(no variables)' }]
                 : variables.map((v) => ({ value: v.id, label: v.name })),
             onSelect: (val) => updateThisExpr({ kind: 'game-var', variableId: val }),
             accentColor: '#FF8C1A',
-            placeholder: '(sin variables)',
+            placeholder: '(no variables)',
             readonly,
             pillClass: 'bg-black/15 border border-white/20',
           });
@@ -1850,7 +1850,7 @@ export function ScriptEditorModal({
                 value: tbl?.id ?? activeExpr.tableId,
                 options:
                   variableTables.length === 0
-                    ? [{ value: '', label: '(sin tablas)' }]
+                    ? [{ value: '', label: '(no tables)' }]
                     : variableTables.map((t) => ({ value: t.id, label: t.name })),
                 onSelect: (val) => {
                   const nextT = variableTables.find((t) => t.id === val);
@@ -1861,10 +1861,10 @@ export function ScriptEditorModal({
                   });
                 },
                 accentColor: '#EA580C',
-                placeholder: '(sin tablas)',
+                placeholder: '(no tables)',
                 readonly,
               })}
-              <span>fila</span>
+              <span>row</span>
               {renderExpr(stackId, blockId, `${exprPath}.row`, activeExpr.row, false, readonly)}
               {renderBlockDropdown({
                 value: activeExpr.columnId,
@@ -1884,8 +1884,8 @@ export function ScriptEditorModal({
             ) ?? variableTables[0];
           return (
             <span className="inline-flex items-center gap-1 text-[11px] font-bold">
-              <span>filas de</span>
-              <span>{tbl?.name ?? 'tabla'}</span>
+              <span>rows of</span>
+              <span>{tbl?.name ?? 'table'}</span>
             </span>
           );
         }
@@ -1928,14 +1928,14 @@ export function ScriptEditorModal({
                 accentColor: '#5CB1D6',
                 readonly,
               })}
-              <span>está</span>
+              <span>is</span>
               {renderBlockDropdown({
                 value: activeExpr.kind,
                 options: [
-                  { value: 'is-moving', label: 'moviéndose' },
-                  { value: 'is-grounded', label: 'en el suelo' },
-                  { value: 'is-jumping', label: 'saltando' },
-                  { value: 'is-falling', label: 'cayendo' },
+                  { value: 'is-moving', label: 'moving' },
+                  { value: 'is-grounded', label: 'on ground' },
+                  { value: 'is-jumping', label: 'jumping' },
+                  { value: 'is-falling', label: 'falling' },
                 ],
                 onSelect: (val) =>
                   updateThisExpr({
@@ -1967,13 +1967,13 @@ export function ScriptEditorModal({
                 accentColor: '#5CB1D6',
                 readonly,
               })}
-              <span>detectando</span>
+              <span>touching</span>
               {renderBlockDropdown({
                 value: activeExpr.target,
                 options: [
-                  { value: 'any', label: 'cualquiera' },
-                  { value: 'player', label: 'jugador' },
-                  ...teams.map((t) => ({ value: t.id, label: `Equipo: ${t.name}` })),
+                  { value: 'any', label: 'anything' },
+                  { value: 'player', label: 'player' },
+                  ...teams.map((t) => ({ value: t.id, label: `Team: ${t.name}` })),
                   ...objectAssets.map((obj) => ({ value: obj.id, label: `Obj: ${obj.name}` })),
                 ],
                 onSelect: (val) =>
@@ -2003,17 +2003,17 @@ export function ScriptEditorModal({
                 accentColor: '#5CB1D6',
                 readonly,
               })}
-              <span>detectando equipo</span>
+              <span>touching team</span>
               {renderBlockDropdown({
                 value: activeExpr.teamId,
                 options:
                   teams.length === 0
-                    ? [{ value: '', label: '(crea un equipo)' }]
+                    ? [{ value: '', label: '(create a team)' }]
                     : teams.map((t) => ({ value: t.id, label: t.name })),
                 onSelect: (val) =>
                   updateThisExpr({ kind: 'touching-team', scope, teamId: val }),
                 accentColor: '#5CB1D6',
-                placeholder: '(crea un equipo)',
+                placeholder: '(create a team)',
                 readonly,
               })}
             </span>
@@ -2022,7 +2022,7 @@ export function ScriptEditorModal({
         case 'key-down':
           return (
             <span className="inline-flex items-center gap-1 text-[11px] font-bold">
-              <span>¿tecla</span>
+              <span>key</span>
               {renderBlockDropdown({
                 value: activeExpr.key,
                 options: KEY_OPTION_LIST,
@@ -2030,7 +2030,7 @@ export function ScriptEditorModal({
                 accentColor: '#5CB1D6',
                 readonly,
               })}
-              <span>presionada?</span>
+              <span>pressed?</span>
             </span>
           );
         case 'has-component': {
@@ -2052,7 +2052,7 @@ export function ScriptEditorModal({
                 accentColor: '#5CB1D6',
                 readonly,
               })}
-              <span>¿tiene</span>
+              <span>has</span>
               {renderBlockDropdown({
                 value: activeExpr.component,
                 options: BUILTIN_COMPONENT_CATALOG.map((c) => ({ value: c.type, label: c.name })),
@@ -2088,7 +2088,7 @@ export function ScriptEditorModal({
                 accentColor: '#5CB1D6',
                 readonly,
               })}
-              <span>posición</span>
+              <span>position</span>
               {renderBlockDropdown({
                 value: activeExpr.axis,
                 options: [
@@ -2126,12 +2126,12 @@ export function ScriptEditorModal({
                 accentColor: '#5CB1D6',
                 readonly,
               })}
-              <span>distancia a</span>
+              <span>distance to</span>
               {renderBlockDropdown({
                 value: activeExpr.target,
                 options: [
-                  { value: 'player', label: 'jugador' },
-                  ...teams.map((t) => ({ value: t.id, label: `Equipo: ${t.name}` })),
+                  { value: 'player', label: 'player' },
+                  ...teams.map((t) => ({ value: t.id, label: `Team: ${t.name}` })),
                   ...objectAssets.map((obj) => ({ value: obj.id, label: `Obj: ${obj.name}` })),
                 ],
                 onSelect: (val) =>
@@ -2181,16 +2181,16 @@ export function ScriptEditorModal({
                 accentColor: '#59C059',
                 readonly,
               })}
-              <span>de</span>
+              <span>of</span>
               {renderExpr(stackId, blockId, `${exprPath}.arg`, activeExpr.arg, false, readonly)}
             </span>
           );
         case 'random':
           return (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
-              <span>aleatorio entre</span>
+              <span>random between</span>
               {renderExpr(stackId, blockId, `${exprPath}.min`, activeExpr.min, false, readonly)}
-              <span>y</span>
+              <span>and</span>
               {renderExpr(stackId, blockId, `${exprPath}.max`, activeExpr.max, false, readonly)}
             </span>
           );
@@ -2223,8 +2223,8 @@ export function ScriptEditorModal({
               {renderBlockDropdown({
                 value: activeExpr.op,
                 options: [
-                  { value: 'and', label: 'y' },
-                  { value: 'or', label: 'o' },
+                  { value: 'and', label: 'and' },
+                  { value: 'or', label: 'or' },
                 ],
                 onSelect: (val) =>
                   updateThisExpr({
@@ -2241,14 +2241,14 @@ export function ScriptEditorModal({
         case 'not':
           return (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
-              <span>no</span>
+              <span>not</span>
               {renderExpr(stackId, blockId, `${exprPath}.arg`, activeExpr.arg, true, readonly)}
             </span>
           );
         case 'join-text':
           return (
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
-              <span>unir</span>
+              <span>join</span>
               {renderExpr(stackId, blockId, `${exprPath}.left`, activeExpr.left, false, readonly, true)}
               {renderExpr(stackId, blockId, `${exprPath}.right`, activeExpr.right, false, readonly, true)}
             </span>
@@ -2358,19 +2358,19 @@ export function ScriptEditorModal({
       case 'set-local-var':
         return (
           <>
-            <span>{block.type === 'create-local-var' ? 'crear variable' : 'establecer'}</span>
+            <span>{block.type === 'create-local-var' ? 'create variable' : 'set'}</span>
             <span className="inline-flex items-center px-2 h-[24px] rounded-full bg-black/20 border border-white/25">
               <input
                 type="text"
-                value={block.varName ?? 'mi_variable'}
+                value={block.varName ?? 'my_variable'}
                 readOnly={readonly}
                 onPointerDown={(e) => e.stopPropagation()}
                 onChange={(e) => updateBlock((b) => ({ ...b, varName: e.target.value }))}
-                style={{ width: `${Math.max(6, (block.varName ?? 'mi_variable').length + 1)}ch` }}
+                style={{ width: `${Math.max(6, (block.varName ?? 'my_variable').length + 1)}ch` }}
                 className="bg-transparent text-white text-[11px] font-bold focus:outline-none"
               />
             </span>
-            <span>a</span>
+            <span>to</span>
             {renderExpr(stackId, block.id, 'expr', block.expr, false, readonly)}
           </>
         );
@@ -2379,7 +2379,7 @@ export function ScriptEditorModal({
       case 'add-attribute':
         return (
           <>
-            <span>{block.type === 'set-attribute' ? 'establecer' : 'sumar a'}</span>
+            <span>{block.type === 'set-attribute' ? 'set' : 'add to'}</span>
             <span className="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-extrabold tracking-wide">
               {SCOPE_LABELS[scope]}
             </span>
@@ -2393,7 +2393,7 @@ export function ScriptEditorModal({
               accentColor: SCOPE_COLORS[scope].bg,
               readonly,
             })}
-            <span>{block.type === 'set-attribute' ? 'a' : 'en'}</span>
+            <span>{block.type === 'set-attribute' ? 'to' : 'by'}</span>
             {renderExpr(stackId, block.id, 'expr', block.expr, false, readonly)}
           </>
         );
@@ -2401,7 +2401,7 @@ export function ScriptEditorModal({
       case 'tween-attribute':
         return (
           <>
-            <span>(seg) establecer</span>
+            <span>(sec) set</span>
             <span className="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-extrabold tracking-wide">
               {SCOPE_LABELS[scope]}
             </span>
@@ -2415,9 +2415,9 @@ export function ScriptEditorModal({
               accentColor: SCOPE_COLORS[scope].bg,
               readonly,
             })}
-            <span>a</span>
+            <span>to</span>
             {renderExpr(stackId, block.id, 'expr', block.expr, false, readonly)}
-            <span>en</span>
+            <span>in</span>
             <span className="inline-flex items-center h-[24px] px-2 rounded-full bg-white text-[#1E293B] border border-black/15">
               <input
                 type="number"
@@ -2446,12 +2446,12 @@ export function ScriptEditorModal({
           const valKey = block.command === 'set-game-var' ? 'value' : 'delta';
           return (
             <>
-              <span>{block.command === 'set-game-var' ? 'establecer' : 'sumar a'}</span>
+              <span>{block.command === 'set-game-var' ? 'set' : 'add to'}</span>
               {renderBlockDropdown({
                 value: curName,
                 options:
                   variables.length === 0
-                    ? [{ value: '', label: '(crea una variable)' }]
+                    ? [{ value: '', label: '(create a variable)' }]
                     : variables.map((v) => ({ value: v.name, label: v.name })),
                 onSelect: (val) =>
                   updateBlock((b) => ({
@@ -2462,10 +2462,10 @@ export function ScriptEditorModal({
                     },
                   })),
                 accentColor: '#FF8C1A',
-                placeholder: '(crea una variable)',
+                placeholder: '(create a variable)',
                 readonly,
               })}
-              <span>{block.command === 'set-game-var' ? 'a' : 'por'}</span>
+              <span>{block.command === 'set-game-var' ? 'to' : 'by'}</span>
               {renderExpr(
                 stackId,
                 block.id,
@@ -2490,12 +2490,12 @@ export function ScriptEditorModal({
           const cName = curCol?.kind === 'text' ? curCol.value : tblObj?.columns[0]?.name ?? '';
           return (
             <>
-              <span>tabla</span>
+              <span>table</span>
               {renderBlockDropdown({
                 value: tName,
                 options:
                   variableTables.length === 0
-                    ? [{ value: '', label: '(sin tablas)' }]
+                    ? [{ value: '', label: '(no tables)' }]
                     : variableTables.map((t) => ({ value: t.name, label: t.name })),
                 onSelect: (val) => {
                   const nextT = variableTables.find((t) => t.name === val);
@@ -2509,10 +2509,10 @@ export function ScriptEditorModal({
                   }));
                 },
                 accentColor: '#FF8C1A',
-                placeholder: '(sin tablas)',
+                placeholder: '(no tables)',
                 readonly,
               })}
-              <span>fila</span>
+              <span>row</span>
               {renderExpr(stackId, block.id, 'arg:row', block.args?.row, false, readonly)}
               <span>col</span>
               {renderBlockDropdown({
@@ -2553,7 +2553,7 @@ export function ScriptEditorModal({
           const isLoop = Boolean(block.audioLoop);
           return (
             <>
-              <span>ejecutar en</span>
+              <span>run on</span>
               {renderBlockDropdown({
                 value: audioScope,
                 options: [
@@ -2567,12 +2567,12 @@ export function ScriptEditorModal({
                 accentColor: '#9966FF',
                 readonly,
               })}
-              <span>sonido</span>
+              <span>sound</span>
               {renderBlockDropdown({
                 value: curAudio,
                 options:
                   audioAssets.length === 0
-                    ? [{ value: '', label: '(sin audios)' }]
+                    ? [{ value: '', label: '(no audio)' }]
                     : audioAssets.map((a) => ({ value: a.name, label: a.name })),
                 onSelect: (val) =>
                   updateBlock((b) => ({
@@ -2581,14 +2581,14 @@ export function ScriptEditorModal({
                     args: { ...(b.args ?? {}), audioName: { kind: 'text', value: val } },
                   })),
                 accentColor: '#9966FF',
-                placeholder: '(sin audios)',
+                placeholder: '(no audio)',
                 readonly,
               })}
               {renderBlockDropdown({
                 value: isLoop ? 'loop' : 'once',
                 options: [
-                  { value: 'once', label: 'una vez' },
-                  { value: 'loop', label: 'en bucle (loop)' },
+                  { value: 'once', label: 'once' },
+                  { value: 'loop', label: 'loop' },
                 ],
                 onSelect: (val) => updateBlock((b) => ({ ...b, audioLoop: val === 'loop' })),
                 accentColor: '#9966FF',
@@ -2604,7 +2604,7 @@ export function ScriptEditorModal({
             curObjExpr?.kind === 'text' ? curObjExpr.value : objectAssets[0]?.name ?? '';
           return (
             <>
-              <span>ejecutar crear objeto</span>
+              <span>run spawn object</span>
               {objectAssets.length > 0 ? (
                 renderBlockDropdown({
                   value: curObjName,
@@ -2618,7 +2618,7 @@ export function ScriptEditorModal({
                       },
                     })),
                   accentColor: '#4C97FF',
-                  placeholder: '(elige objeto)',
+                  placeholder: '(pick object)',
                   readonly,
                 })
               ) : (
@@ -2657,7 +2657,7 @@ export function ScriptEditorModal({
           const fxScope: 'self' | 'player' = block.scope === 'player' ? 'player' : 'self';
           return (
             <>
-              <span>ejecutar en</span>
+              <span>run on</span>
               {renderBlockDropdown({
                 value: fxScope,
                 options: [
@@ -2669,7 +2669,7 @@ export function ScriptEditorModal({
                 accentColor: '#4C97FF',
                 readonly,
               })}
-              <span>generar efecto</span>
+              <span>spawn effect</span>
               {renderExpr(
                 stackId,
                 block.id,
@@ -2678,7 +2678,7 @@ export function ScriptEditorModal({
                 false,
                 readonly
               )}
-              <span>cant.</span>
+              <span>count</span>
               {renderExpr(
                 stackId,
                 block.id,
@@ -2696,25 +2696,25 @@ export function ScriptEditorModal({
             block.scope === 'player' || block.scope === 'system' ? block.scope : 'self';
           return (
             <>
-              <span>ejecutar en</span>
+              <span>run on</span>
               {renderBlockDropdown({
                 value: toastScope,
                 options: [
                   { value: 'self', label: 'Self' },
                   { value: 'player', label: 'Player' },
-                  { value: 'system', label: 'Game (Pantalla)' },
+                  { value: 'system', label: 'Game (Screen)' },
                 ],
                 onSelect: (val) =>
                   updateBlock((b) => ({ ...b, scope: val as ScriptTargetScope })),
                 accentColor: '#4C97FF',
                 readonly,
               })}
-              <span>generar texto</span>
+              <span>show text</span>
               {renderExpr(
                 stackId,
                 block.id,
                 'arg:text',
-                block.args?.text ?? { kind: 'text', value: 'Hola!' },
+                block.args?.text ?? { kind: 'text', value: 'Hello!' },
                 false,
                 readonly
               )}
@@ -2733,12 +2733,12 @@ export function ScriptEditorModal({
         if (cmdDef.id === 'watch-value') {
           return (
             <>
-              <span>vigilar valor</span>
+              <span>watch value</span>
               {renderExpr(
                 stackId,
                 block.id,
                 'arg:label',
-                block.args?.label ?? { kind: 'text', value: 'Valor' },
+                block.args?.label ?? { kind: 'text', value: 'Value' },
                 false,
                 readonly
               )}
@@ -2759,11 +2759,11 @@ export function ScriptEditorModal({
           const entScope: 'self' | 'player' = block.scope === 'player' ? 'player' : 'self';
           const cmdLabel =
             cmdDef.id === 'destroy-self'
-              ? 'destruir'
+              ? 'destroy'
               : COMMAND_LABELS_ES[cmdDef.id] ?? cmdDef.label;
           return (
             <>
-              <span>ejecutar en</span>
+              <span>run on</span>
               {renderBlockDropdown({
                 value: entScope,
                 options: [
@@ -2797,7 +2797,7 @@ export function ScriptEditorModal({
             <span>
               {cmdDef.id === 'broadcast'
                 ? COMMAND_LABELS_ES[cmdDef.id] ?? cmdDef.label
-                : `ejecutar ${COMMAND_LABELS_ES[cmdDef.id] ?? cmdDef.label}`}
+                : `run ${COMMAND_LABELS_ES[cmdDef.id] ?? cmdDef.label}`}
             </span>
             {cmdDef.argKeys.map((arg) => (
               <span key={arg.key} className="inline-flex items-center gap-1">
@@ -2822,21 +2822,21 @@ export function ScriptEditorModal({
           <>
             <span>
               {block.type === 'set-local-attr'
-                ? 'establecer atributo local'
-                : 'sumar a atributo local'}
+                ? 'set local attribute'
+                : 'add to local attribute'}
             </span>
             {renderBlockDropdown({
               value: curName,
               options:
                 ownerLocalAttributes.length === 0
-                  ? [{ value: '', label: '(crea un atributo local)' }]
+                  ? [{ value: '', label: '(create a local attribute)' }]
                   : ownerLocalAttributes.map((a) => ({ value: a.name, label: a.name })),
               onSelect: (val) => updateBlock((b) => ({ ...b, varName: val })),
               accentColor: '#EC4899',
-              placeholder: '(crea un atributo local)',
+              placeholder: '(create a local attribute)',
               readonly,
             })}
-            <span>{block.type === 'set-local-attr' ? 'a' : 'en'}</span>
+            <span>{block.type === 'set-local-attr' ? 'to' : 'by'}</span>
             {renderExpr(stackId, block.id, 'expr', block.expr, false, readonly)}
           </>
         );
@@ -2849,7 +2849,7 @@ export function ScriptEditorModal({
         const isLoop = block.animLoop !== false;
         return (
           <>
-            <span>ejecutar en</span>
+            <span>run on</span>
             {renderBlockDropdown({
               value: animScope,
               options: [
@@ -2871,23 +2871,23 @@ export function ScriptEditorModal({
               accentColor: '#9966FF',
               readonly,
             })}
-            <span>animación</span>
+            <span>animation</span>
             {renderBlockDropdown({
               value: curAnim,
               options:
                 availableClips.length === 0
-                  ? [{ value: '', label: '(sin animaciones)' }]
+                  ? [{ value: '', label: '(no animations)' }]
                   : availableClips.map((c) => ({ value: c.name, label: c.name })),
               onSelect: (val) => updateBlock((b) => ({ ...b, animName: val })),
               accentColor: '#9966FF',
-              placeholder: '(sin animaciones)',
+              placeholder: '(no animations)',
               readonly,
             })}
             {renderBlockDropdown({
               value: isLoop ? 'loop' : 'once',
               options: [
-                { value: 'loop', label: 'en bucle' },
-                { value: 'once', label: 'una vez' },
+                { value: 'loop', label: 'loop' },
+                { value: 'once', label: 'once' },
               ],
               onSelect: (val) => updateBlock((b) => ({ ...b, animLoop: val === 'loop' })),
               accentColor: '#9966FF',
@@ -2901,7 +2901,7 @@ export function ScriptEditorModal({
         const animScope: 'self' | 'player' = block.scope === 'player' ? 'player' : 'self';
         return (
           <>
-            <span>detener en</span>
+            <span>stop on</span>
             {renderBlockDropdown({
               value: animScope,
               options: [
@@ -2913,7 +2913,7 @@ export function ScriptEditorModal({
               accentColor: '#9966FF',
               readonly,
             })}
-            <span>animación</span>
+            <span>animation</span>
           </>
         );
       }
@@ -2924,7 +2924,7 @@ export function ScriptEditorModal({
         const isLoop = Boolean(block.audioLoop);
         return (
           <>
-            <span>ejecutar en</span>
+            <span>run on</span>
             {renderBlockDropdown({
               value: audioScope,
               options: [
@@ -2938,23 +2938,23 @@ export function ScriptEditorModal({
               accentColor: '#9966FF',
               readonly,
             })}
-            <span>sonido</span>
+            <span>sound</span>
             {renderBlockDropdown({
               value: curAudio,
               options:
                 audioAssets.length === 0
-                  ? [{ value: '', label: '(sin audios)' }]
+                  ? [{ value: '', label: '(no audio)' }]
                   : audioAssets.map((a) => ({ value: a.name, label: a.name })),
               onSelect: (val) => updateBlock((b) => ({ ...b, audioName: val })),
               accentColor: '#9966FF',
-              placeholder: '(sin audios)',
+              placeholder: '(no audio)',
               readonly,
             })}
             {renderBlockDropdown({
               value: isLoop ? 'loop' : 'once',
               options: [
-                { value: 'once', label: 'una vez' },
-                { value: 'loop', label: 'en bucle (loop)' },
+                { value: 'once', label: 'once' },
+                { value: 'loop', label: 'loop' },
               ],
               onSelect: (val) => updateBlock((b) => ({ ...b, audioLoop: val === 'loop' })),
               accentColor: '#9966FF',
@@ -2969,7 +2969,7 @@ export function ScriptEditorModal({
         const curAudio = block.audioName ?? '';
         return (
           <>
-            <span>detener en</span>
+            <span>stop on</span>
             {renderBlockDropdown({
               value: audioScope,
               options: [
@@ -2983,11 +2983,11 @@ export function ScriptEditorModal({
               accentColor: '#9966FF',
               readonly,
             })}
-            <span>sonido</span>
+            <span>sound</span>
             {renderBlockDropdown({
               value: curAudio,
               options: [
-                { value: '', label: 'todos los sonidos' },
+                { value: '', label: 'all sounds' },
                 ...audioAssets.map((a) => ({ value: a.name, label: a.name })),
               ],
               onSelect: (val) => updateBlock((b) => ({ ...b, audioName: val })),
@@ -3001,7 +3001,7 @@ export function ScriptEditorModal({
       case 'wait-seconds':
         return (
           <>
-            <span>esperar</span>
+            <span>wait</span>
             <span className="inline-flex items-center h-[24px] px-2 rounded-full bg-white text-[#1E293B] border border-black/15">
               <input
                 type="number"
@@ -3019,25 +3019,25 @@ export function ScriptEditorModal({
                 className="w-10 bg-transparent text-center text-[11px] font-bold text-[#1E293B] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </span>
-            <span>segundos</span>
+            <span>seconds</span>
           </>
         );
 
       case 'wait-until':
         return (
           <>
-            <span>esperar hasta que</span>
+            <span>wait until</span>
             {renderExpr(stackId, block.id, 'condition', block.condition, true, readonly)}
           </>
         );
 
       case 'loop-forever':
-        return <span>por siempre</span>;
+        return <span>forever</span>;
 
       case 'loop-until':
         return (
           <>
-            <span>repetir hasta que</span>
+            <span>repeat until</span>
             {renderExpr(stackId, block.id, 'condition', block.condition, true, readonly)}
           </>
         );
@@ -3045,25 +3045,25 @@ export function ScriptEditorModal({
       case 'loop-times':
         return (
           <>
-            <span>repetir</span>
+            <span>repeat</span>
             {renderExpr(stackId, block.id, 'count', block.count, false, readonly)}
-            <span>veces</span>
+            <span>times</span>
           </>
         );
 
       case 'if-else':
         return (
           <>
-            <span>si</span>
+            <span>if</span>
             {renderExpr(stackId, block.id, 'condition', block.condition, true, readonly)}
-            <span>entonces</span>
+            <span>then</span>
           </>
         );
 
       case 'random-chance':
         return (
           <>
-            <span>probabilidad</span>
+            <span>chance</span>
             {renderExpr(
               stackId,
               block.id,
@@ -3072,14 +3072,14 @@ export function ScriptEditorModal({
               false,
               readonly
             )}
-            <span>% entonces</span>
+            <span>% then</span>
           </>
         );
 
       case 'loop-for-range':
         return (
           <>
-            <span>para</span>
+            <span>for</span>
             <span className="inline-flex items-center px-2 h-[24px] rounded-full bg-black/20 border border-white/25">
               <input
                 type="text"
@@ -3091,7 +3091,7 @@ export function ScriptEditorModal({
                 className="bg-transparent text-white text-[11px] font-bold text-center focus:outline-none"
               />
             </span>
-            <span>de</span>
+            <span>from</span>
             {renderExpr(
               stackId,
               block.id,
@@ -3100,7 +3100,7 @@ export function ScriptEditorModal({
               false,
               readonly
             )}
-            <span>a</span>
+            <span>to</span>
             {renderExpr(
               stackId,
               block.id,
@@ -3113,13 +3113,13 @@ export function ScriptEditorModal({
         );
 
       case 'break':
-        return <span>salir del bucle</span>;
+        return <span>break loop</span>;
 
       case 'continue':
-        return <span>siguiente iteración</span>;
+        return <span>next iteration</span>;
 
       case 'exit-script':
-        return <span>terminar script</span>;
+        return <span>stop script</span>;
 
       default:
         return <span>{block.type}</span>;
@@ -3240,7 +3240,7 @@ export function ScriptEditorModal({
                 }}
               >
                 <span className="text-white text-[12px] font-bold drop-shadow-[0_1px_0_rgba(0,0,0,0.25)]">
-                  si no
+                  else
                 </span>
                 <PuzzleTab fill={bg} border={border} leftClass="left-[30px]" />
               </div>
@@ -3346,9 +3346,9 @@ export function ScriptEditorModal({
               renderBlockDropdown({
                 value: stack.triggerParam ?? 'any',
                 options: [
-                  { value: 'any', label: 'cualquiera' },
-                  { value: 'player', label: 'jugador' },
-                  ...teams.map((t) => ({ value: t.id, label: `Equipo: ${t.name}` })),
+                  { value: 'any', label: 'anything' },
+                  { value: 'player', label: 'player' },
+                  ...teams.map((t) => ({ value: t.id, label: `Team: ${t.name}` })),
                   ...objectAssets.map((obj) => ({ value: obj.id, label: `Obj: ${obj.name}` })),
                 ],
                 onSelect: (val) =>
@@ -3390,7 +3390,7 @@ export function ScriptEditorModal({
                   type="text"
                   value={stack.triggerParam ?? ''}
                   readOnly={readonly}
-                  placeholder={meta.paramPlaceholder ?? 'canal'}
+                  placeholder={meta.paramPlaceholder ?? 'channel'}
                   onPointerDown={(e) => e.stopPropagation()}
                   onChange={(e) =>
                     updateActiveScript((s) => ({
@@ -3544,7 +3544,7 @@ export function ScriptEditorModal({
             () => addPaletteBlockToCanvas(template)
           );
         }}
-        title="Clic para añadir al script o arrastra al lienzo"
+        title="Click to add to script or drag to canvas"
         className="inline-block cursor-grab active:cursor-grabbing hover:brightness-105 transition touch-none select-none"
       >
         <div className="pointer-events-none">
@@ -3682,7 +3682,7 @@ export function ScriptEditorModal({
           key={key}
           draggable={false}
           onPointerDown={onPointerDown}
-          title="Arrastra a un hueco o haz clic para insertar"
+          title="Drag into a slot or click to insert"
           className="inline-flex cursor-grab active:cursor-grabbing hover:brightness-105 transition select-none touch-none"
         >
           <span className="pointer-events-none inline-flex">
@@ -3697,7 +3697,7 @@ export function ScriptEditorModal({
         key={key}
         draggable={false}
         onPointerDown={onPointerDown}
-        title="Arrastra a un hueco o haz clic para insertar"
+        title="Drag into a slot or click to insert"
         style={{
           backgroundColor: colors.bg,
           borderColor: colors.border,
@@ -3733,7 +3733,7 @@ export function ScriptEditorModal({
             () => addPaletteHatToCanvas(trigger, param)
           );
         }}
-        title="Clic para añadir evento o arrastra al lienzo"
+        title="Click to add event or drag to canvas"
         className="relative inline-flex items-center min-h-[40px] px-3.5 pt-[9px] pb-[6px] rounded-tl-[24px] rounded-tr-[10px] rounded-b-[4px] bg-[#FFBF00] border border-[#CC9900] text-white text-[11px] font-bold shadow-[inset_0_2px_0_rgba(255,255,255,0.28)] cursor-grab active:cursor-grabbing hover:brightness-105 transition select-none touch-none"
       >
         <span className="drop-shadow-[0_1px_0_rgba(0,0,0,0.28)] pointer-events-none">
@@ -3764,7 +3764,7 @@ export function ScriptEditorModal({
             `attr-pill-${scope}`
           )}
           <p className="text-[10px] text-[#9CA4BA] leading-relaxed">
-            Arrastra {SCOPE_LABELS[scope]} y elige el atributo que necesites desde el desplegable.
+            Drag {SCOPE_LABELS[scope]} and choose the attribute you need from the dropdown.
           </p>
         </div>
       </div>
@@ -3855,7 +3855,7 @@ export function ScriptEditorModal({
     const items: { key: string; keywords: string; node: React.ReactNode }[] = [
       ...contextualTriggers.map((tr) => ({
         key: `search-hat-${tr.id}`,
-        keywords: `${TRIGGER_LABELS_ES[tr.id] ?? tr.id} ${tr.label} evento trigger`,
+        keywords: `${TRIGGER_LABELS_ES[tr.id] ?? tr.id} ${tr.label} event trigger`,
         node: renderPaletteHat(
           tr.id,
           tr.id === 'on-collision'
@@ -3867,66 +3867,66 @@ export function ScriptEditorModal({
             : undefined
         ),
       })),
-      { key: 'search-wait', keywords: 'esperar segundos pausa control wait', node: renderPaletteBlock(createScriptBlock('wait-seconds'), 'srch') },
-      { key: 'search-wait-until', keywords: 'esperar hasta condicion control wait until', node: renderPaletteBlock(createScriptBlock('wait-until'), 'srch') },
-      { key: 'search-ifelse', keywords: 'si entonces sino condicion control if else', node: renderPaletteBlock(createScriptBlock('if-else'), 'srch') },
-      { key: 'search-chance', keywords: 'probabilidad aleatorio porcentaje control random chance', node: renderPaletteBlock(createScriptBlock('random-chance'), 'srch') },
-      { key: 'search-looptimes', keywords: 'repetir veces bucle loop control', node: renderPaletteBlock(createScriptBlock('loop-times'), 'srch') },
-      { key: 'search-loopuntil', keywords: 'repetir hasta condicion bucle loop', node: renderPaletteBlock(createScriptBlock('loop-until'), 'srch') },
-      { key: 'search-forever', keywords: 'por siempre bucle infinito forever loop', node: renderPaletteBlock(createScriptBlock('loop-forever'), 'srch') },
-      { key: 'search-forrange', keywords: 'repetir desde hasta bucle contador for range', node: renderPaletteBlock(createScriptBlock('loop-for-range'), 'srch') },
-      { key: 'search-break', keywords: 'salir del bucle break romper', node: renderPaletteBlock(createScriptBlock('break'), 'srch') },
-      { key: 'search-continue', keywords: 'siguiente ciclo continuar continue', node: renderPaletteBlock(createScriptBlock('continue'), 'srch') },
-      { key: 'search-exit', keywords: 'terminar script detener exit stop', node: renderPaletteBlock(createScriptBlock('exit-script'), 'srch') },
-      { key: 'search-anim-loop', keywords: 'ejecutar animacion bucle loop anim', node: renderPaletteBlock(makePlayAnimBlock(defaultEntityScope, true), 'srch-loop') },
-      { key: 'search-anim-once', keywords: 'ejecutar animacion una vez anim', node: renderPaletteBlock(makePlayAnimBlock(defaultEntityScope, false), 'srch-once') },
-      { key: 'search-anim-stop', keywords: 'detener animacion parar anim', node: renderPaletteBlock(makeStopAnimBlock(defaultEntityScope), 'srch') },
-      { key: 'search-audio-once', keywords: 'ejecutar sonido audio reproducir efecto sfx', node: renderPaletteBlock(makePlayAudioBlock(defaultAudioScope, false), 'srch-once') },
-      { key: 'search-audio-loop', keywords: 'ejecutar sonido musica en loop bucle audio', node: renderPaletteBlock(makePlayAudioBlock('system', true), 'srch-loop') },
-      { key: 'search-audio-stop', keywords: 'detener sonido audio parar silenciar', node: renderPaletteBlock(makeStopAudioBlock(defaultAudioScope), 'srch') },
-      { key: 'search-broadcast', keywords: 'enviar señal mensaje broadcast evento', node: renderPaletteBlock(makeCommandBlock('broadcast'), 'srch') },
-      { key: 'search-destroy-self', keywords: 'destruir eliminar objeto self', node: renderPaletteBlock({ ...makeCommandBlock('destroy-self'), scope: defaultEntityScope }, 'srch') },
-      { key: 'search-destroy-other', keywords: 'destruir otro colision enemigo', node: renderPaletteBlock(makeCommandBlock('destroy-other'), 'srch') },
-      { key: 'search-spawn-obj', keywords: 'generar crear instanciar objeto spawn', node: renderPaletteBlock(makeCommandBlock('spawn-object'), 'srch') },
-      { key: 'search-spawn-fx', keywords: 'generar efecto particulas flash burst', node: renderPaletteBlock({ ...makeCommandBlock('spawn-effect'), scope: defaultEntityScope }, 'srch') },
-      { key: 'search-toast', keywords: 'generar texto mensaje flotante toast daño', node: renderPaletteBlock({ ...makeCommandBlock('show-toast'), scope: defaultEntityScope }, 'srch') },
-      { key: 'search-watch', keywords: 'vigilar valor hud monitor variable', node: renderPaletteBlock(makeCommandBlock('watch-value'), 'srch') },
-      { key: 'search-moveby', keywords: 'mover desplazar x y posicion', node: renderPaletteBlock({ ...makeCommandBlock('move-by'), scope: defaultEntityScope }, 'srch') },
-      { key: 'search-setpos', keywords: 'ir a posicion teletransportar x y', node: renderPaletteBlock({ ...makeCommandBlock('set-position'), scope: defaultEntityScope }, 'srch') },
-      { key: 'search-jump', keywords: 'saltar impulso fisica jump', node: renderPaletteBlock({ ...makeCommandBlock('jump'), scope: defaultEntityScope }, 'srch') },
-      { key: 'search-changemap', keywords: 'cambiar mapa escena nivel', node: renderPaletteBlock(makeCommandBlock('change-map'), 'srch') },
-      { key: 'search-resetmap', keywords: 'reiniciar mapa nivel reset', node: renderPaletteBlock(makeCommandBlock('reset-map'), 'srch') },
-      { key: 'search-showui', keywords: 'mostrar ui interfaz panel', node: renderPaletteBlock(makeCommandBlock('show-ui'), 'srch') },
-      { key: 'search-hideui', keywords: 'ocultar esconder ui interfaz', node: renderPaletteBlock(makeCommandBlock('hide-ui'), 'srch') },
-      { key: 'search-setuitext', keywords: 'cambiar texto ui label', node: renderPaletteBlock(makeCommandBlock('set-ui-text'), 'srch') },
-      { key: 'search-local-set', keywords: 'establecer atributo local instancia vida', node: renderPaletteBlock(makeLocalAttrBlock('set-local-attr'), 'srch') },
-      { key: 'search-local-add', keywords: 'sumar atributo local instancia vida daño', node: renderPaletteBlock(makeLocalAttrBlock('add-local-attr'), 'srch') },
+      { key: 'search-wait', keywords: 'wait seconds pause control', node: renderPaletteBlock(createScriptBlock('wait-seconds'), 'srch') },
+      { key: 'search-wait-until', keywords: 'wait until condition control', node: renderPaletteBlock(createScriptBlock('wait-until'), 'srch') },
+      { key: 'search-ifelse', keywords: 'if then else condition control', node: renderPaletteBlock(createScriptBlock('if-else'), 'srch') },
+      { key: 'search-chance', keywords: 'chance random percent probability control', node: renderPaletteBlock(createScriptBlock('random-chance'), 'srch') },
+      { key: 'search-looptimes', keywords: 'repeat times loop control', node: renderPaletteBlock(createScriptBlock('loop-times'), 'srch') },
+      { key: 'search-loopuntil', keywords: 'repeat until condition loop', node: renderPaletteBlock(createScriptBlock('loop-until'), 'srch') },
+      { key: 'search-forever', keywords: 'forever infinite loop', node: renderPaletteBlock(createScriptBlock('loop-forever'), 'srch') },
+      { key: 'search-forrange', keywords: 'repeat from to loop counter for range', node: renderPaletteBlock(createScriptBlock('loop-for-range'), 'srch') },
+      { key: 'search-break', keywords: 'break exit loop stop', node: renderPaletteBlock(createScriptBlock('break'), 'srch') },
+      { key: 'search-continue', keywords: 'next iteration continue loop', node: renderPaletteBlock(createScriptBlock('continue'), 'srch') },
+      { key: 'search-exit', keywords: 'end script stop exit', node: renderPaletteBlock(createScriptBlock('exit-script'), 'srch') },
+      { key: 'search-anim-loop', keywords: 'play animation loop anim', node: renderPaletteBlock(makePlayAnimBlock(defaultEntityScope, true), 'srch-loop') },
+      { key: 'search-anim-once', keywords: 'play animation once anim', node: renderPaletteBlock(makePlayAnimBlock(defaultEntityScope, false), 'srch-once') },
+      { key: 'search-anim-stop', keywords: 'stop animation anim', node: renderPaletteBlock(makeStopAnimBlock(defaultEntityScope), 'srch') },
+      { key: 'search-audio-once', keywords: 'play sound audio effect sfx', node: renderPaletteBlock(makePlayAudioBlock(defaultAudioScope, false), 'srch-once') },
+      { key: 'search-audio-loop', keywords: 'play sound music loop audio', node: renderPaletteBlock(makePlayAudioBlock('system', true), 'srch-loop') },
+      { key: 'search-audio-stop', keywords: 'stop sound audio mute', node: renderPaletteBlock(makeStopAudioBlock(defaultAudioScope), 'srch') },
+      { key: 'search-broadcast', keywords: 'send signal message broadcast event', node: renderPaletteBlock(makeCommandBlock('broadcast'), 'srch') },
+      { key: 'search-destroy-self', keywords: 'destroy remove delete object self', node: renderPaletteBlock({ ...makeCommandBlock('destroy-self'), scope: defaultEntityScope }, 'srch') },
+      { key: 'search-destroy-other', keywords: 'destroy other collision enemy', node: renderPaletteBlock(makeCommandBlock('destroy-other'), 'srch') },
+      { key: 'search-spawn-obj', keywords: 'spawn create instantiate object', node: renderPaletteBlock(makeCommandBlock('spawn-object'), 'srch') },
+      { key: 'search-spawn-fx', keywords: 'spawn effect particles flash burst', node: renderPaletteBlock({ ...makeCommandBlock('spawn-effect'), scope: defaultEntityScope }, 'srch') },
+      { key: 'search-toast', keywords: 'show text floating message toast damage', node: renderPaletteBlock({ ...makeCommandBlock('show-toast'), scope: defaultEntityScope }, 'srch') },
+      { key: 'search-watch', keywords: 'watch value hud monitor variable', node: renderPaletteBlock(makeCommandBlock('watch-value'), 'srch') },
+      { key: 'search-moveby', keywords: 'move shift offset x y position', node: renderPaletteBlock({ ...makeCommandBlock('move-by'), scope: defaultEntityScope }, 'srch') },
+      { key: 'search-setpos', keywords: 'go to position teleport x y', node: renderPaletteBlock({ ...makeCommandBlock('set-position'), scope: defaultEntityScope }, 'srch') },
+      { key: 'search-jump', keywords: 'jump impulse physics', node: renderPaletteBlock({ ...makeCommandBlock('jump'), scope: defaultEntityScope }, 'srch') },
+      { key: 'search-changemap', keywords: 'change map scene level', node: renderPaletteBlock(makeCommandBlock('change-map'), 'srch') },
+      { key: 'search-resetmap', keywords: 'reset map level restart', node: renderPaletteBlock(makeCommandBlock('reset-map'), 'srch') },
+      { key: 'search-showui', keywords: 'show ui interface panel', node: renderPaletteBlock(makeCommandBlock('show-ui'), 'srch') },
+      { key: 'search-hideui', keywords: 'hide ui interface panel', node: renderPaletteBlock(makeCommandBlock('hide-ui'), 'srch') },
+      { key: 'search-setuitext', keywords: 'set ui text label', node: renderPaletteBlock(makeCommandBlock('set-ui-text'), 'srch') },
+      { key: 'search-local-set', keywords: 'set local attribute instance health', node: renderPaletteBlock(makeLocalAttrBlock('set-local-attr'), 'srch') },
+      { key: 'search-local-add', keywords: 'add local attribute instance health damage', node: renderPaletteBlock(makeLocalAttrBlock('add-local-attr'), 'srch') },
       ...(ownerLocalAttributes.length > 0
-        ? [{ key: 'search-local-pill', keywords: 'atributo local pastilla valor instancia', node: renderPaletteExpr({ kind: 'local-attr', name: ownerLocalAttributes[0].name }, undefined, 'srch-local-pill') }]
+        ? [{ key: 'search-local-pill', keywords: 'local attribute pill value instance', node: renderPaletteExpr({ kind: 'local-attr', name: ownerLocalAttributes[0].name }, undefined, 'srch-local-pill') }]
         : []),
-      { key: 'search-self-set', keywords: 'establecer atributo self propio vida velocidad', node: renderPaletteBlock(makeAttrBlock('set-attribute', 'self'), 'srch') },
-      { key: 'search-self-tween', keywords: 'animar atributo suavizado segundos tween self', node: renderPaletteBlock(makeAttrBlock('tween-attribute', 'self'), 'srch') },
-      { key: 'search-self-pill', keywords: 'self atributo pastilla x y velocidad salto gravedad opacidad color equipo activo', node: renderPaletteExpr({ kind: 'attr', scope: 'self', attr: 'x' }, undefined, 'srch-self-pill') },
-      { key: 'search-player-set', keywords: 'establecer atributo player jugador vida', node: renderPaletteBlock(makeAttrBlock('set-attribute', 'player'), 'srch') },
-      { key: 'search-player-pill', keywords: 'player jugador atributo pastilla x y velocidad salto gravedad color equipo', node: renderPaletteExpr({ kind: 'attr', scope: 'player', attr: 'x' }, undefined, 'srch-player-pill') },
-      { key: 'search-map-set', keywords: 'establecer atributo map mapa gravedad', node: renderPaletteBlock(makeAttrBlock('set-attribute', 'map'), 'srch') },
-      { key: 'search-map-pill', keywords: 'map mapa atributo pastilla gravedad fondo camara', node: renderPaletteExpr({ kind: 'attr', scope: 'map', attr: SCRIPT_ATTRIBUTE_OPTIONS.map?.[0]?.id ?? 'gravityScale' }, undefined, 'srch-map-pill') },
-      { key: 'search-var-create', keywords: 'crear variable local', node: renderPaletteBlock(createScriptBlock('create-local-var'), 'srch') },
-      { key: 'search-var-set', keywords: 'establecer variable local', node: renderPaletteBlock(createScriptBlock('set-local-var'), 'srch') },
-      { key: 'search-gvar-set', keywords: 'establecer variable global juego', node: renderPaletteBlock(makeCommandBlock('set-game-var'), 'srch') },
-      { key: 'search-gvar-add', keywords: 'sumar variable global juego puntos', node: renderPaletteBlock(makeCommandBlock('add-game-var'), 'srch') },
-      { key: 'search-s-moving', keywords: 'sensor esta moviendo suelo saltando cayendo movimiento estado self player', node: renderPaletteExpr({ kind: 'is-moving', scope: defaultEntityScope }, undefined, 'srch-moving') },
-      { key: 'search-s-touch', keywords: 'sensor detectando tocando colision objeto jugador equipo self player', node: renderPaletteExpr({ kind: 'touching', scope: defaultEntityScope, target: 'any' }, undefined, 'srch-touch') },
-      { key: 'search-s-key', keywords: 'sensor tecla presionada teclado input', node: renderPaletteExpr({ kind: 'key-down', key: 'Space' }, undefined, 'srch-key') },
-      { key: 'search-s-dist', keywords: 'sensor distancia a objeto jugador self player', node: renderPaletteExpr({ kind: 'distance-to', scope: defaultEntityScope, target: 'player' }, undefined, 'srch-dist') },
-      { key: 'search-op-true', keywords: 'verdadero true booleano si operador', node: renderPaletteExpr({ kind: 'boolean', value: true }, 'verdadero', 'srch-true') },
-      { key: 'search-op-false', keywords: 'falso false booleano no operador', node: renderPaletteExpr({ kind: 'boolean', value: false }, 'falso', 'srch-false') },
-      { key: 'search-op-math', keywords: 'operador matematico sumar restar multiplicar dividir + - * /', node: renderPaletteExpr({ kind: 'math', op: '+', left: { kind: 'number', value: 1 }, right: { kind: 'number', value: 1 } }, undefined, 'srch-math') },
-      { key: 'search-op-random', keywords: 'operador aleatorio entre min max random', node: renderPaletteExpr({ kind: 'random', mode: 'int', min: { kind: 'number', value: 1 }, max: { kind: 'number', value: 10 } }, undefined, 'srch-rand') },
-      { key: 'search-op-cmp', keywords: 'operador comparar igual mayor menor = > <', node: renderPaletteExpr({ kind: 'compare', op: '=', left: { kind: 'number', value: 0 }, right: { kind: 'number', value: 0 } }, undefined, 'srch-cmp') },
-      { key: 'search-op-logic', keywords: 'operador logico y o and or', node: renderPaletteExpr({ kind: 'logic', op: 'and', left: { kind: 'boolean', value: true }, right: { kind: 'boolean', value: true } }, undefined, 'srch-logic') },
-      { key: 'search-op-not', keywords: 'operador logico no negar not', node: renderPaletteExpr({ kind: 'not', arg: { kind: 'boolean', value: true } }, undefined, 'srch-not') },
-      { key: 'search-op-join', keywords: 'operador unir texto concatenar join', node: renderPaletteExpr({ kind: 'join-text', left: { kind: 'text', value: 'hola ' }, right: { kind: 'text', value: 'mundo' } }, undefined, 'srch-join') },
+      { key: 'search-self-set', keywords: 'set attribute self health speed', node: renderPaletteBlock(makeAttrBlock('set-attribute', 'self'), 'srch') },
+      { key: 'search-self-tween', keywords: 'animate attribute smooth seconds tween self', node: renderPaletteBlock(makeAttrBlock('tween-attribute', 'self'), 'srch') },
+      { key: 'search-self-pill', keywords: 'self attribute pill x y speed jump gravity opacity color team active', node: renderPaletteExpr({ kind: 'attr', scope: 'self', attr: 'x' }, undefined, 'srch-self-pill') },
+      { key: 'search-player-set', keywords: 'set attribute player health', node: renderPaletteBlock(makeAttrBlock('set-attribute', 'player'), 'srch') },
+      { key: 'search-player-pill', keywords: 'player attribute pill x y speed jump gravity color team', node: renderPaletteExpr({ kind: 'attr', scope: 'player', attr: 'x' }, undefined, 'srch-player-pill') },
+      { key: 'search-map-set', keywords: 'set attribute map gravity', node: renderPaletteBlock(makeAttrBlock('set-attribute', 'map'), 'srch') },
+      { key: 'search-map-pill', keywords: 'map attribute pill gravity background camera', node: renderPaletteExpr({ kind: 'attr', scope: 'map', attr: SCRIPT_ATTRIBUTE_OPTIONS.map?.[0]?.id ?? 'gravityScale' }, undefined, 'srch-map-pill') },
+      { key: 'search-var-create', keywords: 'create local variable', node: renderPaletteBlock(createScriptBlock('create-local-var'), 'srch') },
+      { key: 'search-var-set', keywords: 'set local variable', node: renderPaletteBlock(createScriptBlock('set-local-var'), 'srch') },
+      { key: 'search-gvar-set', keywords: 'set global game variable', node: renderPaletteBlock(makeCommandBlock('set-game-var'), 'srch') },
+      { key: 'search-gvar-add', keywords: 'add global game variable points score', node: renderPaletteBlock(makeCommandBlock('add-game-var'), 'srch') },
+      { key: 'search-s-moving', keywords: 'sensor is moving grounded jumping falling movement state self player', node: renderPaletteExpr({ kind: 'is-moving', scope: defaultEntityScope }, undefined, 'srch-moving') },
+      { key: 'search-s-touch', keywords: 'sensor touching collision object player team self', node: renderPaletteExpr({ kind: 'touching', scope: defaultEntityScope, target: 'any' }, undefined, 'srch-touch') },
+      { key: 'search-s-key', keywords: 'sensor key pressed keyboard input', node: renderPaletteExpr({ kind: 'key-down', key: 'Space' }, undefined, 'srch-key') },
+      { key: 'search-s-dist', keywords: 'sensor distance to object player self', node: renderPaletteExpr({ kind: 'distance-to', scope: defaultEntityScope, target: 'player' }, undefined, 'srch-dist') },
+      { key: 'search-op-true', keywords: 'true boolean yes operator', node: renderPaletteExpr({ kind: 'boolean', value: true }, 'true', 'srch-true') },
+      { key: 'search-op-false', keywords: 'false boolean no operator', node: renderPaletteExpr({ kind: 'boolean', value: false }, 'false', 'srch-false') },
+      { key: 'search-op-math', keywords: 'math operator add subtract multiply divide + - * /', node: renderPaletteExpr({ kind: 'math', op: '+', left: { kind: 'number', value: 1 }, right: { kind: 'number', value: 1 } }, undefined, 'srch-math') },
+      { key: 'search-op-random', keywords: 'random operator between min max', node: renderPaletteExpr({ kind: 'random', mode: 'int', min: { kind: 'number', value: 1 }, max: { kind: 'number', value: 10 } }, undefined, 'srch-rand') },
+      { key: 'search-op-cmp', keywords: 'compare operator equal greater less = > <', node: renderPaletteExpr({ kind: 'compare', op: '=', left: { kind: 'number', value: 0 }, right: { kind: 'number', value: 0 } }, undefined, 'srch-cmp') },
+      { key: 'search-op-logic', keywords: 'logic operator and or', node: renderPaletteExpr({ kind: 'logic', op: 'and', left: { kind: 'boolean', value: true }, right: { kind: 'boolean', value: true } }, undefined, 'srch-logic') },
+      { key: 'search-op-not', keywords: 'logic operator not negate', node: renderPaletteExpr({ kind: 'not', arg: { kind: 'boolean', value: true } }, undefined, 'srch-not') },
+      { key: 'search-op-join', keywords: 'join text concatenate operator', node: renderPaletteExpr({ kind: 'join-text', left: { kind: 'text', value: 'hello ' }, right: { kind: 'text', value: 'world' } }, undefined, 'srch-join') },
     ];
 
     return items.filter((item) => item.keywords.toLowerCase().includes(q));
@@ -3939,13 +3939,13 @@ export function ScriptEditorModal({
       className="fixed inset-0 z-[80] bg-[#11131A] text-[#E4E6F0] flex flex-col select-none overflow-hidden"
       role="dialog"
       aria-modal="true"
-      aria-label={`Editor de bloques para ${ownerLabel}`}
+      aria-label={`Block editor for ${ownerLabel}`}
       onClick={() => {
         setContextMenu(null);
         setOpenDropdown(null);
       }}
     >
-      {/* Clean Top Header with Salir button */}
+      {/* Clean Top Header with Exit button */}
       <header className="px-3 sm:px-4 h-12 bg-[#171A23] border-b border-white/10 flex items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
@@ -3954,7 +3954,7 @@ export function ScriptEditorModal({
             className="m3-motion m3-press h-8 px-3.5 sm:px-4 rounded-full bg-[#FF4D4D] hover:bg-[#E04343] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-md shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Salir</span>
+            <span>Exit</span>
           </button>
 
           <span className="hidden sm:inline text-xs font-bold text-white/90 truncate max-w-[140px] shrink-0">
@@ -3962,7 +3962,7 @@ export function ScriptEditorModal({
           </span>
           {hasUnsavedChanges && (
             <span
-              title="Cambios sin guardar"
+              title="Unsaved changes"
               className="w-2 h-2 rounded-full bg-[#FBBF24] shrink-0"
             />
           )}
@@ -3986,8 +3986,8 @@ export function ScriptEditorModal({
                       e.stopPropagation();
                       handleToggleScriptEnabled(scr.id);
                     }}
-                    title={scr.enabled ? 'Script activo (clic para pausar)' : 'Script pausado (clic para activar)'}
-                    aria-label={scr.enabled ? `Pausar ${scr.name}` : `Activar ${scr.name}`}
+                    title={scr.enabled ? 'Script active (click to pause)' : 'Script paused (click to enable)'}
+                    aria-label={scr.enabled ? `Pause ${scr.name}` : `Enable ${scr.name}`}
                     className={`w-4 h-4 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition ${
                       scr.enabled
                         ? 'text-[#34D399] hover:bg-white/10'
@@ -4028,7 +4028,7 @@ export function ScriptEditorModal({
                         setEditingScriptId(scr.id);
                         setEditingScriptName(scr.name);
                       }}
-                      title="Doble clic para renombrar"
+                      title="Double-click to rename"
                       className="truncate max-w-[110px] cursor-pointer"
                     >
                       {scr.name}
@@ -4041,8 +4041,8 @@ export function ScriptEditorModal({
                       e.stopPropagation();
                       handleDeleteScriptTab(scr.id);
                     }}
-                    title={`Eliminar ${scr.name}`}
-                    aria-label={`Eliminar ${scr.name}`}
+                    title={`Delete ${scr.name}`}
+                    aria-label={`Delete ${scr.name}`}
                     className="w-4 h-4 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#FF4D4D]/30 cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-2.5 h-2.5" />
@@ -4058,7 +4058,7 @@ export function ScriptEditorModal({
                 activeScriptIdRef.current = created.id;
                 setActiveScriptId(created.id);
               }}
-              title="Nuevo script"
+              title="New script"
               className="w-7 h-7 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -4070,7 +4070,7 @@ export function ScriptEditorModal({
           <button
             type="button"
             onClick={handleSaveScripts}
-            title="Guardar scripts (Ctrl+S)"
+            title="Save scripts (Ctrl+S)"
             className={`h-8 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
               hasUnsavedChanges
                 ? 'bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] shadow-sm'
@@ -4082,12 +4082,12 @@ export function ScriptEditorModal({
             {savedNotice && !hasUnsavedChanges ? (
               <>
                 <Check className="w-3.5 h-3.5" />
-                <span>Guardado</span>
+                <span>Saved</span>
               </>
             ) : (
               <>
                 <Save className="w-3.5 h-3.5" />
-                <span>{hasUnsavedChanges ? 'Guardar*' : 'Guardar'}</span>
+                <span>{hasUnsavedChanges ? 'Save*' : 'Save'}</span>
               </>
             )}
           </button>
@@ -4098,7 +4098,7 @@ export function ScriptEditorModal({
               setBackpackEntries(loadScriptBackpack());
               setShowBackpack((prev) => !prev);
             }}
-            title="Mochila de scripts (guardar y reutilizar entre objetos y proyectos)"
+            title="Script backpack (save and reuse across objects and projects)"
             className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
               showBackpack
                 ? 'bg-[#244075] text-[#D6E3FF]'
@@ -4106,7 +4106,7 @@ export function ScriptEditorModal({
             }`}
           >
             <Backpack className="w-3.5 h-3.5 text-[#A8C7FA]" />
-            <span className="hidden sm:inline">Mochila</span>
+            <span className="hidden sm:inline">Backpack</span>
             {backpackEntries.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-white/12 text-[10px] font-mono tabular-nums">
                 {backpackEntries.length}
@@ -4118,7 +4118,7 @@ export function ScriptEditorModal({
             type="button"
             onClick={handleUndo}
             disabled={!canUndo}
-            title="Deshacer (Ctrl+Z)"
+            title="Undo (Ctrl+Z)"
             className="w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] disabled:opacity-30 cursor-pointer"
           >
             <Undo2 className="w-4 h-4" />
@@ -4127,7 +4127,7 @@ export function ScriptEditorModal({
             type="button"
             onClick={handleRedo}
             disabled={!canRedo}
-            title="Rehacer (Ctrl+Shift+Z)"
+            title="Redo (Ctrl+Shift+Z)"
             className="w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] disabled:opacity-30 cursor-pointer"
           >
             <Redo2 className="w-4 h-4" />
@@ -4186,7 +4186,7 @@ export function ScriptEditorModal({
           <button
             type="button"
             onClick={() => setIsPaletteOpen((v) => !v)}
-            title={isPaletteOpen ? 'Ocultar bloques' : 'Mostrar bloques'}
+            title={isPaletteOpen ? 'Hide blocks' : 'Show blocks'}
             className="absolute -right-3.5 top-1/2 -translate-y-1/2 z-30 w-3.5 h-12 rounded-r-lg bg-[#232838] border border-l-0 border-white/15 flex items-center justify-center text-[#9CA4BA] hover:text-white cursor-pointer"
           >
             {isPaletteOpen ? (
@@ -4203,7 +4203,7 @@ export function ScriptEditorModal({
                 <div className="absolute inset-0 z-40 bg-[#FF4D4D]/20 backdrop-blur-[1px] border-2 border-dashed border-[#FF4D4D] flex flex-col items-center justify-center gap-2 text-white pointer-events-none">
                   <Trash2 className="w-8 h-8 text-[#FF8A8A]" />
                   <span className="text-xs font-bold bg-[#991B1B]/90 px-3 py-1 rounded-full">
-                    Soltar para eliminar
+                    Drop to delete
                   </span>
                 </div>
               )}
@@ -4214,14 +4214,14 @@ export function ScriptEditorModal({
                   type="text"
                   value={paletteSearch}
                   onChange={(e) => setPaletteSearch(e.target.value)}
-                  placeholder="Buscar bloque..."
+                  placeholder="Search blocks..."
                   className="w-full h-8 pl-8 pr-7 rounded-xl bg-[#12151E] border border-white/10 text-xs text-white placeholder:text-[#6E7690] focus:outline-none focus:border-[#4C97FF]"
                 />
                 {paletteSearch && (
                   <button
                     type="button"
                     onClick={() => setPaletteSearch('')}
-                    aria-label="Limpiar búsqueda"
+                    aria-label="Clear search"
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-[#7F88A3] hover:text-white cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -4232,11 +4232,11 @@ export function ScriptEditorModal({
               {paletteSearch.trim() ? (
                 <div className="flex flex-col items-start gap-3">
                   <span className="text-[11px] font-bold text-[#9CA4BA] uppercase tracking-wider">
-                    Resultados ({searchablePaletteItems.length})
+                    Results ({searchablePaletteItems.length})
                   </span>
                   {searchablePaletteItems.length === 0 ? (
                     <p className="text-xs text-[#7F88A3]">
-                      Sin bloques que coincidan con &ldquo;{paletteSearch.trim()}&rdquo;.
+                      No blocks matching &ldquo;{paletteSearch.trim()}&rdquo;.
                     </p>
                   ) : (
                     searchablePaletteItems.map((item) => (
@@ -4250,7 +4250,7 @@ export function ScriptEditorModal({
               {activeCategory === 'events' && (
                 <div className="flex flex-col items-start gap-3.5">
                   <span className="text-[11px] font-bold text-[#FFBF00] uppercase tracking-wider">
-                    Eventos
+                    Events
                   </span>
                   {contextualTriggers.map((tr) =>
                     renderPaletteHat(
@@ -4270,15 +4270,15 @@ export function ScriptEditorModal({
                   {ownerContext === 'object' && (!ownerHasTouchable || !ownerHasInteraction) && (
                     <p className="text-[10px] text-[#9CA4BA] leading-relaxed pt-1">
                       {!ownerHasTouchable && !ownerHasInteraction
-                        ? 'Añade el componente Touchable o Interacción al objeto para usar On Touch, On Release o Al interactuar.'
+                        ? 'Add the Touchable or Interaction component to the object to use On Touch, On Release, or On Interact.'
                         : !ownerHasTouchable
-                        ? 'Añade el componente Touchable para usar On Touch y On Release.'
-                        : 'Añade el componente Interacción para usar Al interactuar.'}
+                        ? 'Add the Touchable component to use On Touch and On Release.'
+                        : 'Add the Interaction component to use On Interact.'}
                     </p>
                   )}
                   {ownerContext === 'ui' && !ownerHasTouchable && (
                     <p className="text-[10px] text-[#9CA4BA] leading-relaxed pt-1">
-                      Activa "Detectar toque" en este elemento de UI para usar On Touch y On Release.
+                      Enable "Detect touch" on this UI element to use On Touch and On Release.
                     </p>
                   )}
                 </div>
@@ -4287,7 +4287,7 @@ export function ScriptEditorModal({
               {activeCategory === 'control' && (
                 <div className="flex flex-col items-start gap-3.5">
                   <span className="text-[11px] font-bold text-[#FFAB19] uppercase tracking-wider">
-                    Control (Pausa y Flujo)
+                    Control (Wait &amp; Flow)
                   </span>
                   {renderPaletteBlock(createScriptBlock('wait-seconds'))}
                   {renderPaletteBlock(createScriptBlock('wait-until'))}
@@ -4315,7 +4315,7 @@ export function ScriptEditorModal({
                 return (
                   <div className="flex flex-col items-start gap-3.5">
                     <span className="text-[11px] font-bold text-[#A78BFA] uppercase tracking-wider">
-                      Ejecutar · Comando
+                      Execute · Command
                     </span>
                     {renderPaletteBlock(makePlayAnimBlock(defaultEntityScope, true), 'anim-loop')}
                     {renderPaletteBlock(makePlayAnimBlock(defaultEntityScope, false), 'anim-once')}
@@ -4334,13 +4334,13 @@ export function ScriptEditorModal({
                     {renderPaletteBlock(makeCommandBlock('destroy-other'))}
                     {audioAssets.length === 0 && (
                       <p className="text-[10px] text-[#9CA4BA] leading-relaxed">
-                        Sube o importa archivos de audio en Assets para elegir sonidos en los bloques.
+                        Upload or import audio files in Assets to pick sounds in blocks.
                       </p>
                     )}
 
                     <div className="w-full border-t border-white/10 pt-3 flex flex-col items-start gap-3">
                       <span className="text-[10px] font-bold text-[#60A5FA] uppercase tracking-wider">
-                        Ejecutar · Mecánicas
+                        Execute · Mechanics
                       </span>
                       {renderPaletteBlock(makeCommandBlock('spawn-object'))}
                       {renderPaletteBlock({
@@ -4380,7 +4380,7 @@ export function ScriptEditorModal({
                 return (
                   <div className="flex flex-col items-start gap-2.5">
                     <span className="text-[11px] font-bold text-[#5CB1D6] uppercase tracking-wider">
-                      Sensores
+                      Sensors
                     </span>
                     {renderPaletteExpr(
                       { kind: 'touching', scope: defaultSensorScope, target: 'any' },
@@ -4409,10 +4409,10 @@ export function ScriptEditorModal({
                       's-coord'
                     )}
                     <p className="text-[10px] text-[#9CA4BA] leading-relaxed">
-                      Elige <strong className="text-white">Self</strong> o{' '}
-                      <strong className="text-white">Player</strong> y encaja el sensor en un{' '}
-                      <strong className="text-white">si</strong> o compáralo con{' '}
-                      <strong className="text-white">verdadero / falso</strong>.
+                      Choose <strong className="text-white">Self</strong> or{' '}
+                      <strong className="text-white">Player</strong> and snap the sensor into an{' '}
+                      <strong className="text-white">if</strong> or compare it with{' '}
+                      <strong className="text-white">true / false</strong>.
                     </p>
                   </div>
                 );
@@ -4421,11 +4421,11 @@ export function ScriptEditorModal({
               {activeCategory === 'operators' && (
                 <div className="flex flex-col items-start gap-2.5">
                   <span className="text-[11px] font-bold text-[#59C059] uppercase tracking-wider">
-                    Operadores
+                    Operators
                   </span>
                   <div className="flex flex-wrap gap-2">
-                    {renderPaletteExpr({ kind: 'boolean', value: true }, 'verdadero', 'op-true')}
-                    {renderPaletteExpr({ kind: 'boolean', value: false }, 'falso', 'op-false')}
+                    {renderPaletteExpr({ kind: 'boolean', value: true }, 'true', 'op-true')}
+                    {renderPaletteExpr({ kind: 'boolean', value: false }, 'false', 'op-false')}
                   </div>
                   {(['+', '-', '*', '/', '%'] as const).map((op) =>
                     renderPaletteExpr(
@@ -4489,8 +4489,8 @@ export function ScriptEditorModal({
                   {renderPaletteExpr(
                     {
                       kind: 'join-text',
-                      left: { kind: 'text', value: 'hola ' },
-                      right: { kind: 'text', value: 'mundo' },
+                      left: { kind: 'text', value: 'hello ' },
+                      right: { kind: 'text', value: 'world' },
                     },
                     undefined,
                     'op-join'
@@ -4506,14 +4506,14 @@ export function ScriptEditorModal({
               {activeCategory === 'local-attrs' && (
                 <div className="flex flex-col items-start gap-3">
                   <span className="text-[11px] font-bold text-[#F472B6] uppercase tracking-wider">
-                    Atributos Locales (Por Instancia)
+                    Local Attributes (Per Instance)
                   </span>
                   {renderPaletteBlock(makeLocalAttrBlock('set-local-attr'))}
                   {renderPaletteBlock(makeLocalAttrBlock('add-local-attr'))}
                   <div className="w-full border-t border-white/10 pt-2.5 flex flex-col items-start gap-2">
                     {ownerLocalAttributes.length === 0 ? (
                       <p className="text-[10px] text-[#9CA4BA] leading-relaxed">
-                        Crea atributos locales en el inspector del personaje u objeto (por ejemplo: vida, energía, munición). Cada copia en el mapa tendrá su propio valor aislado.
+                        Create local attributes in the character or object inspector (for example: health, energy, ammo). Each copy on the map will have its own isolated value.
                       </p>
                     ) : (
                       <>
@@ -4523,7 +4523,7 @@ export function ScriptEditorModal({
                           'local-attr-pill'
                         )}
                         <p className="text-[10px] text-[#9CA4BA] leading-relaxed">
-                          Arrastra Local y elige cualquiera de tus atributos desde el desplegable.
+                          Drag Local and pick any of your attributes from the dropdown.
                         </p>
                       </>
                     )}
@@ -4532,13 +4532,13 @@ export function ScriptEditorModal({
               )}
 
               {activeCategory === 'attr-self' &&
-                renderScopeAttrPalette('self', 'Atributos · Self')}
+                renderScopeAttrPalette('self', 'Attributes · Self')}
 
               {activeCategory === 'attr-player' &&
-                renderScopeAttrPalette('player', 'Atributos · Player')}
+                renderScopeAttrPalette('player', 'Attributes · Player')}
 
               {activeCategory === 'attr-map' &&
-                renderScopeAttrPalette('map', 'Atributos · Map / System')}
+                renderScopeAttrPalette('map', 'Attributes · Map / System')}
 
               {activeCategory === 'variables' && (
                 <div className="flex flex-col items-start gap-3">
@@ -4553,7 +4553,7 @@ export function ScriptEditorModal({
 
                   <div className="w-full border-t border-white/10 pt-2.5 space-y-2">
                     <span className="text-[10px] font-bold text-[#9CA4BA] uppercase block">
-                      Pastillas
+                      Pills
                     </span>
                     <div className="flex flex-wrap gap-2">
                       {localVarSuggestions.map((name) => (
@@ -4577,7 +4577,7 @@ export function ScriptEditorModal({
                             },
                             `(${t.name}[1].${t.columns[0]?.name ?? 'col'})`
                           )}
-                          {renderPaletteExpr({ kind: 'table-rows', tableId: t.id }, `(${t.name}.filas)`)}
+                          {renderPaletteExpr({ kind: 'table-rows', tableId: t.id }, `(${t.name}.rows)`)}
                         </div>
                       ))}
                     </div>
@@ -4626,7 +4626,7 @@ export function ScriptEditorModal({
           >
             {(!activeScript || activeScript.events.length === 0) && (
               <div className="p-12 text-sm text-[#9CA4BA] pointer-events-none">
-                Haz clic o arrastra los bloques desde la izquierda hacia aquí.
+                Click or drag blocks from the left into here.
               </div>
             )}
 
@@ -4679,17 +4679,17 @@ export function ScriptEditorModal({
               type="button"
               onClick={handleAutoArrange}
               disabled={!activeScript || activeScript.events.length === 0}
-              title="Ordenar bloques automáticamente"
+              title="Auto-arrange blocks"
               className="h-7 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-bold text-[#9CA4BA] hover:text-white hover:bg-white/10 disabled:opacity-35 cursor-pointer"
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Ordenar</span>
+              <span className="hidden sm:inline">Arrange</span>
             </button>
             <div className="w-px h-4 bg-white/10 mx-0.5" />
             <button
               type="button"
               onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(2))))}
-              title="Alejar"
+              title="Zoom out"
               className="w-7 h-7 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" />
@@ -4700,7 +4700,7 @@ export function ScriptEditorModal({
             <button
               type="button"
               onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
-              title="Acercar"
+              title="Zoom in"
               className="w-7 h-7 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -4708,7 +4708,7 @@ export function ScriptEditorModal({
             <button
               type="button"
               onClick={handleCenterCanvas}
-              title="Centrar y restablecer zoom (100%)"
+              title="Center and reset zoom (100%)"
               className="w-7 h-7 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
@@ -4750,7 +4750,7 @@ export function ScriptEditorModal({
               className="w-full px-3.5 py-2 text-left hover:bg-white/10 flex items-center gap-2 cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5 text-[#9CA4BA]" />
-              <span>Duplicar bloque</span>
+              <span>Duplicate block</span>
             </button>
           )}
           <button
@@ -4786,7 +4786,7 @@ export function ScriptEditorModal({
             className="w-full px-3.5 py-2 text-left hover:bg-white/10 flex items-center gap-2 cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5 text-[#9CA4BA]" />
-            <span>{contextMenu.blockId ? 'Duplicar cadena' : 'Duplicar grupo'}</span>
+            <span>{contextMenu.blockId ? 'Duplicate stack' : 'Duplicate group'}</span>
           </button>
           {!contextMenu.blockId && (
             <button
@@ -4800,7 +4800,7 @@ export function ScriptEditorModal({
                   snippet.events = [cloneEventStack(found)];
                   const nextEntries = addScriptToBackpack(snippet, ownerLabel);
                   setBackpackEntries(nextEntries);
-                  setBackpackNotice(`Grupo guardado en la mochila`);
+                  setBackpackNotice(`Group saved to backpack`);
                   setShowBackpack(true);
                 }
                 setContextMenu(null);
@@ -4808,7 +4808,7 @@ export function ScriptEditorModal({
               className="w-full px-3.5 py-2 text-left hover:bg-white/10 flex items-center gap-2 cursor-pointer"
             >
               <Backpack className="w-3.5 h-3.5 text-[#A8C7FA]" />
-              <span>Guardar en mochila</span>
+              <span>Save to backpack</span>
             </button>
           )}
           <button
@@ -4835,27 +4835,27 @@ export function ScriptEditorModal({
             className="w-full px-3.5 py-2 text-left hover:bg-[#FF4D4D]/20 text-[#FFDAD6] flex items-center gap-2 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>Eliminar</span>
+            <span>Delete</span>
           </button>
         </div>
       )}
 
-      {/* Mochila de Scripts Drawer */}
+      {/* Script Backpack Drawer */}
       {showBackpack && (
         <aside
           onClick={(e) => e.stopPropagation()}
-          aria-label="Mochila de scripts"
+          aria-label="Script backpack"
           className="fixed top-12 right-0 bottom-0 z-40 w-80 max-w-[92vw] bg-[#171A23]/98 backdrop-blur-md border-l border-white/12 shadow-2xl flex flex-col"
         >
           <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Backpack className="w-4 h-4 text-[#A8C7FA] shrink-0" />
-              <span className="text-xs font-bold text-white truncate">Mochila de scripts</span>
+              <span className="text-xs font-bold text-white truncate">Script backpack</span>
             </div>
             <button
               type="button"
               onClick={() => setShowBackpack(false)}
-              aria-label="Cerrar mochila"
+              aria-label="Close backpack"
               className="w-7 h-7 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
@@ -4870,13 +4870,13 @@ export function ScriptEditorModal({
                 if (!activeScript) return;
                 const nextEntries = addScriptToBackpack(activeScript, ownerLabel);
                 setBackpackEntries(nextEntries);
-                setBackpackNotice(`"${activeScript.name}" guardado en la mochila`);
+                setBackpackNotice(`"${activeScript.name}" saved to backpack`);
               }}
               className="w-full h-9 px-3 rounded-xl bg-[#A8C7FA] hover:bg-[#C2D8FC] disabled:opacity-40 text-[#062E6F] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span className="truncate">
-                Guardar &quot;{activeScript?.name ?? 'Script'}&quot;
+                Save &quot;{activeScript?.name ?? 'Script'}&quot;
               </span>
             </button>
 
@@ -4897,7 +4897,7 @@ export function ScriptEditorModal({
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
             {backpackEntries.length === 0 ? (
               <p className="text-xs text-[#9CA4BA] text-center py-8 px-3 leading-relaxed">
-                Tu mochila está vacía. Guarda aquí un script completo o haz clic derecho en un grupo de bloques para reutilizarlo en cualquier objeto o proyecto.
+                Your backpack is empty. Save a full script here or right-click a block group to reuse it on any object or project.
               </p>
             ) : (
               backpackEntries.map((entry) => (
@@ -4911,14 +4911,14 @@ export function ScriptEditorModal({
                       <p className="text-[10px] text-[#9CA4BA] truncate">
                         {entry.sourceLabel ? `${entry.sourceLabel} · ` : ''}
                         {entry.script.events.length}{' '}
-                        {entry.script.events.length === 1 ? 'grupo' : 'grupos'}
+                        {entry.script.events.length === 1 ? 'group' : 'groups'}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setBackpackEntries(removeScriptFromBackpack(entry.id))}
-                      title="Eliminar de la mochila"
-                      aria-label={`Eliminar ${entry.name} de la mochila`}
+                      title="Remove from backpack"
+                      aria-label={`Remove ${entry.name} from backpack`}
                       className="w-6 h-6 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#FF4D4D]/25 cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -4933,11 +4933,11 @@ export function ScriptEditorModal({
                         commitScripts([...draftScripts, cloned]);
                         activeScriptIdRef.current = cloned.id;
                         setActiveScriptId(cloned.id);
-                        setBackpackNotice(`"${entry.name}" añadido como pestaña`);
+                        setBackpackNotice(`"${entry.name}" added as tab`);
                       }}
                       className="h-7 px-2 rounded-lg bg-[#244075] hover:bg-[#2D4F91] text-[#D6E3FF] text-[11px] font-semibold cursor-pointer truncate"
                     >
-                      + Nuevo script
+                      + New script
                     </button>
                     <button
                       type="button"
@@ -4957,11 +4957,11 @@ export function ScriptEditorModal({
                           ...s,
                           events: [...s.events, ...pastedEvents],
                         }));
-                        setBackpackNotice(`Bloques pegados en "${activeScript.name}"`);
+                        setBackpackNotice(`Blocks pasted into "${activeScript.name}"`);
                       }}
                       className="h-7 px-2 rounded-lg bg-[#262B3A] hover:bg-[#303749] disabled:opacity-40 text-[#DAE2F9] text-[11px] font-semibold cursor-pointer truncate"
                     >
-                      Pegar aquí
+                      Paste here
                     </button>
                   </div>
                 </div>
@@ -5066,9 +5066,9 @@ export function ScriptEditorModal({
 
       <UnsavedChangesModal
         isOpen={showUnsavedPrompt}
-        targetLabel={`los scripts de "${ownerLabel}"`}
-        saveLabel="Guardar y salir"
-        discardLabel="Salir sin guardar"
+        targetLabel={`scripts for "${ownerLabel}"`}
+        saveLabel="Save & exit"
+        discardLabel="Exit without saving"
         onSaveAndExit={() => {
           handleSaveScripts();
           setShowUnsavedPrompt(false);

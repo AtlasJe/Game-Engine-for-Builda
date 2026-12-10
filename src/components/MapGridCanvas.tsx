@@ -21,6 +21,7 @@ import {
   FolderOpen,
   Grid3X3,
   Hand,
+  HelpCircle,
   Layers,
   LocateFixed,
   Lock,
@@ -28,16 +29,19 @@ import {
   MousePointer2,
   Move,
   PaintBucket,
+  Paintbrush,
   Palette,
   Pencil,
+  Pipette,
   Play,
   Plus,
   Redo2,
   Save,
+  Scissors,
   Search,
   Settings,
   SlidersHorizontal,
-  Stamp,
+  Square,
   Trash2,
   Undo2,
   Unlock,
@@ -94,7 +98,17 @@ import { ObjectTypeGlyph } from './ObjectTypeGlyph';
 import { type InspectorTab, PlacementInspectorPanel } from './PlacementInspectorPanel';
 import { UnsavedChangesModal } from './UnsavedChangesModal';
 
-type MapTool = 'select' | 'place' | 'fill' | 'erase' | 'pan' | 'anchor-main-actor' | 'pick-camera-center';
+type MapTool =
+  | 'select'
+  | 'place'
+  | 'fill'
+  | 'erase'
+  | 'eyedropper'
+  | 'pan'
+  | 'anchor-main-actor'
+  | 'pick-camera-center';
+type FillMode = 'rect' | 'flood';
+type BrushSize = 1 | 2 | 3;
 type ResizeHandleDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 interface MapHistoryEntry {
@@ -176,6 +190,48 @@ function isLightColor(hex: string): boolean {
   const [r, g, b] = hexToRgba(hex, 100);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.52;
+}
+
+function clonePlacementOverride(
+  override: MapPlacementOverride | undefined
+): MapPlacementOverride | undefined {
+  if (!override) return undefined;
+  return {
+    ...override,
+    childObjects: override.childObjects
+      ? normalizeChildObjects(override.childObjects)
+      : undefined,
+    components: override.components
+      ? normalizeComponents(override.components)
+      : undefined,
+    characterConfig: override.characterConfig
+      ? { ...override.characterConfig }
+      : undefined,
+    collisionBox: override.collisionBox
+      ? { ...override.collisionBox }
+      : undefined,
+    hitboxes: override.hitboxes
+      ? override.hitboxes.map((h) => ({ ...h }))
+      : undefined,
+    scripts: override.scripts
+      ? normalizeObjectScripts(override.scripts)
+      : undefined,
+    localAttributes: override.localAttributes
+      ? normalizeLocalAttributes(override.localAttributes)
+      : undefined,
+    animations: override.animations
+      ? normalizeObjectAnimations(
+          override.animations,
+          override.objectType ?? 'decoration'
+        )
+      : undefined,
+  };
+}
+
+function getBrushOffsets(size: BrushSize): number[] {
+  if (size === 2) return [0, 1];
+  if (size === 3) return [-1, 0, 1];
+  return [0];
 }
 
 export function MapGridCanvas({
@@ -311,6 +367,10 @@ export function MapGridCanvas({
   const boardHeight = gridRows * gridSize;
 
   const [tool, setTool] = useState<MapTool>('select');
+  const [brushSize, setBrushSize] = useState<BrushSize>(1);
+  const [fillMode, setFillMode] = useState<FillMode>('rect');
+  const [overwriteCells, setOverwriteCells] = useState<boolean>(true);
+  const [showShortcutsPopover, setShowShortcutsPopover] = useState<boolean>(false);
   const [showLayersPanel, setShowLayersPanel] = useState<boolean>(false);
   const [bottomDockCollapsed, setBottomDockCollapsed] = useState(false);
   const [isInspectorExpanded, setIsInspectorExpanded] = useState(false);
@@ -363,6 +423,8 @@ export function MapGridCanvas({
 
   const clipboardPlacementsRef = useRef<MapPlacement[]>([]);
   const [clipboardCount, setClipboardCount] = useState(0);
+  const pasteCascadeRef = useRef(0);
+  const lastPaintedCellRef = useRef<{ col: number; row: number } | null>(null);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
     () => map.layers[0]?.id ?? 'layer-1'
@@ -379,7 +441,10 @@ export function MapGridCanvas({
   const [viewportSize, setViewportSize] = useState({ width: 900, height: 500 });
   const [hoverWorld, setHoverWorld] = useState<{ x: number; y: number } | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
-  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
+  const [canvasNotice, setCanvasNotice] = useState<{
+    text: string;
+    tone: 'info' | 'warn';
+  } | null>(null);
   const lockedNoticeTimerRef = useRef<number | null>(null);
 
   const [objectModalState, setObjectModalState] = useState<{
@@ -434,6 +499,7 @@ export function MapGridCanvas({
     placementOrigW?: number;
     placementOrigH?: number;
     resizeHandle?: ResizeHandleDir;
+    altClonePending?: boolean;
     dragActivated?: boolean;
     didMutate?: boolean;
   }>({
@@ -624,6 +690,31 @@ export function MapGridCanvas({
     return map.placements.filter((p) => ids.has(p.id));
   }, [map.placements, selectedPlacementIds]);
 
+  const multiSelectionBounds = useMemo(() => {
+    if (selectedPlacements.length <= 1) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of selectedPlacements) {
+      const pw = p.width ?? gridSize;
+      const ph = p.height ?? gridSize;
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x + pw > maxX) maxX = p.x + pw;
+      if (p.y + ph > maxY) maxY = p.y + ph;
+    }
+    if (!Number.isFinite(minX)) return null;
+    return {
+      minX,
+      minY,
+      maxX,
+      maxY,
+      width: Math.max(1, maxX - minX),
+      height: Math.max(1, maxY - minY),
+    };
+  }, [gridSize, selectedPlacements]);
+
   const selectActiveLayer = useCallback(
     (nextLayerId: string, expand = true) => {
       setActiveLayerId(nextLayerId);
@@ -683,16 +774,26 @@ export function MapGridCanvas({
     [map.placements, objectsById, universalAssets]
   );
 
-  const triggerLockedNotice = useCallback((layerName: string) => {
-    setLockedNotice(`${layerName} is locked`);
-    if (lockedNoticeTimerRef.current !== null) {
-      window.clearTimeout(lockedNoticeTimerRef.current);
-    }
-    lockedNoticeTimerRef.current = window.setTimeout(() => {
-      setLockedNotice(null);
-      lockedNoticeTimerRef.current = null;
-    }, 1800);
-  }, []);
+  const triggerNotice = useCallback(
+    (text: string, tone: 'info' | 'warn' = 'info') => {
+      setCanvasNotice({ text, tone });
+      if (lockedNoticeTimerRef.current !== null) {
+        window.clearTimeout(lockedNoticeTimerRef.current);
+      }
+      lockedNoticeTimerRef.current = window.setTimeout(() => {
+        setCanvasNotice(null);
+        lockedNoticeTimerRef.current = null;
+      }, 1900);
+    },
+    []
+  );
+
+  const triggerLockedNotice = useCallback(
+    (layerName: string) => {
+      triggerNotice(`${layerName} is locked`, 'warn');
+    },
+    [triggerNotice]
+  );
 
   useEffect(() => {
     return () => {
@@ -1128,7 +1229,7 @@ export function MapGridCanvas({
       return layer?.locked;
     });
     if (hasLocked) {
-      triggerLockedNotice('Capa bloqueada');
+      triggerLockedNotice('Locked layer');
       return;
     }
 
@@ -1137,44 +1238,17 @@ export function MapGridCanvas({
       id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       x: p.x + gridSize,
       y: p.y,
-      override: p.override
-        ? {
-            ...p.override,
-            childObjects: p.override.childObjects
-              ? normalizeChildObjects(p.override.childObjects)
-              : undefined,
-            components: p.override.components
-              ? normalizeComponents(p.override.components)
-              : undefined,
-            characterConfig: p.override.characterConfig
-              ? { ...p.override.characterConfig }
-              : undefined,
-            collisionBox: p.override.collisionBox
-              ? { ...p.override.collisionBox }
-              : undefined,
-            hitboxes: p.override.hitboxes
-              ? p.override.hitboxes.map((h) => ({ ...h }))
-              : undefined,
-            scripts: p.override.scripts
-              ? normalizeObjectScripts(p.override.scripts)
-              : undefined,
-            localAttributes: p.override.localAttributes
-              ? normalizeLocalAttributes(p.override.localAttributes)
-              : undefined,
-            animations: p.override.animations
-              ? normalizeObjectAnimations(
-                  p.override.animations,
-                  p.override.objectType ?? 'decoration'
-                )
-              : undefined,
-          }
-        : undefined,
+      override: clonePlacementOverride(p.override),
     }));
 
     const nextPlacements = [...map.placements, ...newClones];
     setSelectedPlacementIds(newClones.map((c) => c.id));
     onUpdateMapData(map.id, { placements: nextPlacements });
     recordHistory(map.layers, nextPlacements);
+    triggerNotice(
+      `Duplicated ${newClones.length} ${newClones.length === 1 ? 'object' : 'objects'}`,
+      'info'
+    );
   }, [
     gridSize,
     map.id,
@@ -1184,6 +1258,7 @@ export function MapGridCanvas({
     recordHistory,
     selectedPlacementIds,
     triggerLockedNotice,
+    triggerNotice,
   ]);
   const handleDuplicateSelectedPlacement = handleDuplicateSelectedPlacements;
 
@@ -1194,8 +1269,57 @@ export function MapGridCanvas({
     );
     if (toCopy.length === 0) return;
     clipboardPlacementsRef.current = JSON.parse(JSON.stringify(toCopy));
+    pasteCascadeRef.current = 0;
     setClipboardCount(toCopy.length);
-  }, [map.placements, selectedPlacementIds]);
+    triggerNotice(
+      `Copied ${toCopy.length} ${toCopy.length === 1 ? 'object' : 'objects'}`,
+      'info'
+    );
+  }, [map.placements, selectedPlacementIds, triggerNotice]);
+
+  const handleCutSelectedPlacements = useCallback(() => {
+    if (selectedPlacementIds.length === 0) return;
+    const idsSet = new Set(selectedPlacementIds);
+    const toCut = map.placements.filter((p) => idsSet.has(p.id));
+    if (toCut.length === 0) return;
+
+    const hasLocked = toCut.some((p) => {
+      const layer = map.layers.find((l) => l.id === p.layerId);
+      return layer?.locked;
+    });
+    if (hasLocked) {
+      triggerLockedNotice('Locked layer');
+      return;
+    }
+
+    clipboardPlacementsRef.current = JSON.parse(JSON.stringify(toCut));
+    pasteCascadeRef.current = 0;
+    setClipboardCount(toCut.length);
+
+    const nextPlacements = map.placements.filter((p) => !idsSet.has(p.id));
+    const mainRemoved =
+      Boolean(map.mainActorPlacementId) && idsSet.has(map.mainActorPlacementId!);
+    setSelectedPlacementIds([]);
+    onUpdateMapData(map.id, {
+      placements: nextPlacements,
+      ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+    });
+    recordHistory(map.layers, nextPlacements);
+    triggerNotice(
+      `Cut ${toCut.length} ${toCut.length === 1 ? 'object' : 'objects'}`,
+      'info'
+    );
+  }, [
+    map.id,
+    map.layers,
+    map.mainActorPlacementId,
+    map.placements,
+    onUpdateMapData,
+    recordHistory,
+    selectedPlacementIds,
+    triggerLockedNotice,
+    triggerNotice,
+  ]);
 
   const handlePastePlacements = useCallback(() => {
     const src = clipboardPlacementsRef.current;
@@ -1204,27 +1328,96 @@ export function MapGridCanvas({
       triggerLockedNotice(activeLayer.name);
       return;
     }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let hasBlock = false;
+    for (const p of src) {
+      const pw = p.width ?? gridSize;
+      const ph = p.height ?? gridSize;
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x + pw > maxX) maxX = p.x + pw;
+      if (p.y + ph > maxY) maxY = p.y + ph;
+      const resolved = resolvePlacementProps(p, objectsById, universalAssets);
+      if (resolved.objectType === 'block') hasBlock = true;
+    }
+
+    const srcCenterX = (minX + maxX) / 2;
+    const srcCenterY = (minY + maxY) / 2;
+
+    const anchorWorld =
+      hoverWorld &&
+      hoverWorld.x >= 0 &&
+      hoverWorld.x < boardWidth &&
+      hoverWorld.y >= 0 &&
+      hoverWorld.y < boardHeight
+        ? hoverWorld
+        : {
+            x: (viewportSize.width / 2 - panRef.current.x) / zoomRef.current - activeLayerShift.x,
+            y: (viewportSize.height / 2 - panRef.current.y) / zoomRef.current - activeLayerShift.y,
+          };
+
+    const distFromSrc = Math.hypot(anchorWorld.x - srcCenterX, anchorWorld.y - srcCenterY);
+    let deltaX: number;
+    let deltaY: number;
+    if (distFromSrc < gridSize * 2) {
+      pasteCascadeRef.current += 1;
+      deltaX = gridSize * pasteCascadeRef.current;
+      deltaY = gridSize * pasteCascadeRef.current;
+    } else {
+      pasteCascadeRef.current = 0;
+      const rawDeltaX = anchorWorld.x - srcCenterX;
+      const rawDeltaY = anchorWorld.y - srcCenterY;
+      if (snapToGrid || hasBlock) {
+        deltaX = Math.round(rawDeltaX / gridSize) * gridSize;
+        deltaY = Math.round(rawDeltaY / gridSize) * gridSize;
+      } else {
+        deltaX = Math.round(rawDeltaX);
+        deltaY = Math.round(rawDeltaY);
+      }
+    }
+
     const pasted: MapPlacement[] = src.map((p) => ({
       ...p,
       id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       layerId: activeLayerId,
-      x: p.x + gridSize,
-      y: p.y + gridSize,
+      x: p.x + deltaX,
+      y: p.y + deltaY,
+      override: clonePlacementOverride(p.override),
     }));
     const nextPlacements = [...map.placements, ...pasted];
     setSelectedPlacementIds(pasted.map((p) => p.id));
+    setTool('select');
     onUpdateMapData(map.id, { placements: nextPlacements });
     recordHistory(map.layers, nextPlacements);
+    triggerNotice(
+      `Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}`,
+      'info'
+    );
   }, [
     activeLayer,
     activeLayerId,
+    activeLayerShift.x,
+    activeLayerShift.y,
+    boardHeight,
+    boardWidth,
     gridSize,
+    hoverWorld,
     map.id,
     map.layers,
     map.placements,
+    objectsById,
     onUpdateMapData,
     recordHistory,
+    snapToGrid,
     triggerLockedNotice,
+    triggerNotice,
+    universalAssets,
+    viewportSize.height,
+    viewportSize.width,
   ]);
 
   const handleDeleteSelectedPlacements = useCallback(() => {
@@ -1236,7 +1429,7 @@ export function MapGridCanvas({
       return layer?.locked;
     });
     if (hasLocked) {
-      triggerLockedNotice('Capa bloqueada');
+      triggerLockedNotice('Locked layer');
       return;
     }
     const nextPlacements = map.placements.filter((p) => !idsSet.has(p.id));
@@ -1317,19 +1510,27 @@ export function MapGridCanvas({
           setRenamingLayerId(null);
           return;
         }
+        if (showShortcutsPopover) {
+          setShowShortcutsPopover(false);
+          return;
+        }
         if (showMapConfigPopover) {
           setShowMapConfigPopover(false);
           return;
         }
-        if (tool === 'anchor-main-actor' || tool === 'pick-camera-center') {
+        if (
+          tool === 'anchor-main-actor' ||
+          tool === 'pick-camera-center' ||
+          tool === 'eyedropper'
+        ) {
           setTool('select');
           return;
         }
-        if (selectedPlacementId) {
-          setSelectedPlacementId(null);
+        if (selectedPlacementIds.length > 0) {
+          setSelectedPlacementIds([]);
           return;
         }
-        if (tool === 'place' && selectedObjectId) {
+        if (tool === 'place' || tool === 'fill' || tool === 'erase') {
           setTool('select');
           return;
         }
@@ -1370,6 +1571,12 @@ export function MapGridCanvas({
       if ((e.metaKey || e.ctrlKey) && lower === 'c' && selectedPlacementIds.length > 0) {
         e.preventDefault();
         handleCopySelectedPlacements();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && lower === 'x' && selectedPlacementIds.length > 0) {
+        e.preventDefault();
+        handleCutSelectedPlacements();
         return;
       }
 
@@ -1414,6 +1621,22 @@ export function MapGridCanvas({
         }
         if (lower === 'e') {
           setTool('erase');
+          return;
+        }
+        if (lower === 'i') {
+          setTool((prev) => (prev === 'eyedropper' ? 'select' : 'eyedropper'));
+          return;
+        }
+        if (e.key === '[') {
+          setBrushSize((prev) => (prev === 3 ? 2 : 1));
+          return;
+        }
+        if (e.key === ']') {
+          setBrushSize((prev) => (prev === 1 ? 2 : 3));
+          return;
+        }
+        if (e.key === '?') {
+          setShowShortcutsPopover((v) => !v);
           return;
         }
         if (lower === 'h') {
@@ -1463,7 +1686,7 @@ export function MapGridCanvas({
             return targetLayer?.locked;
           });
           if (hasLocked) {
-            triggerLockedNotice('Capa bloqueada');
+            triggerLockedNotice('Locked layer');
             return;
           }
 
@@ -1505,6 +1728,7 @@ export function MapGridCanvas({
     objectModalState.open,
     renamingLayerId,
     showMapConfigPopover,
+    showShortcutsPopover,
     selectedPlacementId,
     selectedPlacementIds,
     selectedPlacement,
@@ -1526,10 +1750,12 @@ export function MapGridCanvas({
     handleRedo,
     handleDuplicateSelectedPlacements,
     handleCopySelectedPlacements,
+    handleCutSelectedPlacements,
     handlePastePlacements,
     handleDeleteSelectedPlacements,
     handleZoomStep,
     centerBoardInView,
+    focusPlacementOnMap,
     triggerLockedNotice,
   ]);
 
@@ -1613,76 +1839,297 @@ export function MapGridCanvas({
     [map.layers, map.placements, activeLayerId]
   );
 
+  const computeFloodFillCells = useCallback(
+    (startCol: number, startRow: number): { col: number; row: number }[] => {
+      if (!activeLayer || !selectedObjectId) return [];
+      if (startCol < 0 || startCol >= gridCols || startRow < 0 || startRow >= gridRows) {
+        return [];
+      }
+
+      const layerPlacements = map.placements.filter((p) => p.layerId === activeLayer.id);
+      const cellObjectAt = (c: number, r: number): string | null => {
+        const cx = (c + 0.5) * gridSize;
+        const cy = (r + 0.5) * gridSize;
+        for (let i = layerPlacements.length - 1; i >= 0; i--) {
+          const p = layerPlacements[i];
+          const pw = p.width ?? gridSize;
+          const ph = p.height ?? gridSize;
+          if (cx >= p.x && cx <= p.x + pw && cy >= p.y && cy <= p.y + ph) {
+            return p.objectId;
+          }
+        }
+        return null;
+      };
+
+      const targetObjectId = cellObjectAt(startCol, startRow);
+      if (targetObjectId === selectedObjectId) return [];
+
+      const total = gridCols * gridRows;
+      const visited = new Uint8Array(total);
+      const queue: number[] = [startRow * gridCols + startCol];
+      visited[startRow * gridCols + startCol] = 1;
+      const result: { col: number; row: number }[] = [];
+
+      let head = 0;
+      while (head < queue.length) {
+        const idx = queue[head++];
+        const r = Math.floor(idx / gridCols);
+        const c = idx % gridCols;
+        result.push({ col: c, row: r });
+
+        const neighbors: [number, number][] = [
+          [c + 1, r],
+          [c - 1, r],
+          [c, r + 1],
+          [c, r - 1],
+        ];
+        for (const [nc, nr] of neighbors) {
+          if (nc < 0 || nc >= gridCols || nr < 0 || nr >= gridRows) continue;
+          const nIdx = nr * gridCols + nc;
+          if (visited[nIdx]) continue;
+          if (cellObjectAt(nc, nr) === targetObjectId) {
+            visited[nIdx] = 1;
+            queue.push(nIdx);
+          }
+        }
+      }
+
+      return result;
+    },
+    [activeLayer, gridCols, gridRows, gridSize, map.placements, selectedObjectId]
+  );
+
   const placeObjectAt = useCallback(
     (
       worldPt: { x: number; y: number },
       currentPlacements: MapPlacement[]
-    ): { nextPlacements: MapPlacement[]; cellKey: string; added: boolean } => {
+    ): {
+      nextPlacements: MapPlacement[];
+      cellKey: string;
+      added: boolean;
+      removedIds: string[];
+      placedCol: number;
+      placedRow: number;
+    } => {
       const targetObj = selectedObjectId ? objectsById.get(selectedObjectId) : undefined;
       const forceGrid = (targetObj?.objectType ?? 'block') === 'block';
       const snapped = snapCoord(worldPt.x, worldPt.y, forceGrid);
-      const cellKey = `${activeLayerId}:${snapped.x}:${snapped.y}`;
+      const cellKey = `${activeLayerId}:${snapped.x}:${snapped.y}:b${brushSize}`;
       if (!selectedObjectId || !activeLayer) {
-        return { nextPlacements: currentPlacements, cellKey, added: false };
+        return {
+          nextPlacements: currentPlacements,
+          cellKey,
+          added: false,
+          removedIds: [],
+          placedCol: snapped.col,
+          placedRow: snapped.row,
+        };
       }
 
-      if (
-        (snapToGrid || forceGrid) &&
-        (snapped.col < 0 ||
-          snapped.col >= gridCols ||
-          snapped.row < 0 ||
-          snapped.row >= gridRows)
-      ) {
-        return { nextPlacements: currentPlacements, cellKey, added: false };
+      const offsets = getBrushOffsets(brushSize);
+      let working = currentPlacements;
+      const addedItems: MapPlacement[] = [];
+      const removedIds: string[] = [];
+
+      if (snapToGrid || forceGrid) {
+        for (const dr of offsets) {
+          for (const dc of offsets) {
+            const c = snapped.col + dc;
+            const r = snapped.row + dr;
+            if (c < 0 || c >= gridCols || r < 0 || r >= gridRows) continue;
+            const x = c * gridSize;
+            const y = r * gridSize;
+
+            const existingInCell = working.filter(
+              (p) => p.layerId === activeLayer.id && p.x === x && p.y === y
+            );
+            if (existingInCell.some((p) => p.objectId === selectedObjectId)) {
+              continue;
+            }
+            if (existingInCell.length > 0) {
+              if (!overwriteCells) continue;
+              const toRemove = new Set(existingInCell.map((p) => p.id));
+              for (const rem of existingInCell) removedIds.push(rem.id);
+              working = working.filter((p) => !toRemove.has(p.id));
+            }
+
+            addedItems.push({
+              id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              objectId: selectedObjectId,
+              layerId: activeLayer.id,
+              x,
+              y,
+              width: gridSize,
+              height: gridSize,
+            });
+          }
+        }
+      } else {
+        if (!isWithinBoard(worldPt.x, worldPt.y)) {
+          return {
+            nextPlacements: currentPlacements,
+            cellKey,
+            added: false,
+            removedIds: [],
+            placedCol: snapped.col,
+            placedRow: snapped.row,
+          };
+        }
+        const minSpacing = Math.max(8, gridSize * 0.45);
+        for (const dr of offsets) {
+          for (const dc of offsets) {
+            const px = snapped.x + dc * gridSize;
+            const py = snapped.y + dr * gridSize;
+            if (!isWithinBoard(px + gridSize / 2, py + gridSize / 2)) continue;
+            const tooClose = working.some(
+              (p) =>
+                p.layerId === activeLayer.id &&
+                p.objectId === selectedObjectId &&
+                Math.hypot(p.x - px, p.y - py) < minSpacing
+            );
+            if (tooClose) continue;
+            addedItems.push({
+              id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              objectId: selectedObjectId,
+              layerId: activeLayer.id,
+              x: px,
+              y: py,
+              width: gridSize,
+              height: gridSize,
+            });
+          }
+        }
       }
 
-      if (!snapToGrid && !forceGrid && !isWithinBoard(worldPt.x, worldPt.y)) {
-        return { nextPlacements: currentPlacements, cellKey, added: false };
+      if (addedItems.length === 0 && removedIds.length === 0) {
+        return {
+          nextPlacements: currentPlacements,
+          cellKey,
+          added: false,
+          removedIds: [],
+          placedCol: snapped.col,
+          placedRow: snapped.row,
+        };
       }
 
-      const alreadyInCell = currentPlacements.some(
-        (p) =>
-          p.layerId === activeLayer.id &&
-          p.x === snapped.x &&
-          p.y === snapped.y &&
-          p.objectId === selectedObjectId
-      );
-      if (alreadyInCell) {
-        return { nextPlacements: currentPlacements, cellKey, added: false };
-      }
-
-      const newPlacement: MapPlacement = {
-        id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        objectId: selectedObjectId,
-        layerId: activeLayer.id,
-        x: snapped.x,
-        y: snapped.y,
-        width: gridSize,
-        height: gridSize,
-      };
       return {
-        nextPlacements: [...currentPlacements, newPlacement],
+        nextPlacements: [...working, ...addedItems],
         cellKey,
-        added: true,
+        added: addedItems.length > 0 || removedIds.length > 0,
+        removedIds,
+        placedCol: snapped.col,
+        placedRow: snapped.row,
       };
     },
     [
       activeLayer,
       activeLayerId,
+      brushSize,
       gridCols,
       gridRows,
       gridSize,
       isWithinBoard,
       objectsById,
+      overwriteCells,
       selectedObjectId,
       snapCoord,
       snapToGrid,
     ]
   );
 
+  const paintLineBetweenCells = useCallback(
+    (
+      fromCol: number,
+      fromRow: number,
+      toCol: number,
+      toRow: number,
+      startPlacements: MapPlacement[]
+    ) => {
+      let acc = startPlacements;
+      let changed = false;
+      const allRemoved: string[] = [];
+
+      let c = fromCol;
+      let r = fromRow;
+      const dc = Math.abs(toCol - fromCol);
+      const dr = Math.abs(toRow - fromRow);
+      const sc = fromCol < toCol ? 1 : -1;
+      const sr = fromRow < toRow ? 1 : -1;
+      let err = dc - dr;
+
+      while (true) {
+        const res = placeObjectAt(
+          { x: (c + 0.5) * gridSize, y: (r + 0.5) * gridSize },
+          acc
+        );
+        if (res.added) {
+          acc = res.nextPlacements;
+          changed = true;
+          if (res.removedIds.length > 0) allRemoved.push(...res.removedIds);
+        }
+        if (c === toCol && r === toRow) break;
+        const e2 = 2 * err;
+        if (e2 > -dr) {
+          err -= dr;
+          c += sc;
+        }
+        if (e2 < dc) {
+          err += dc;
+          r += sr;
+        }
+      }
+
+      return { nextPlacements: acc, changed, removedIds: allRemoved };
+    },
+    [gridSize, placeObjectAt]
+  );
+
+  const eraseAtPoint = useCallback(
+    (worldPt: { x: number; y: number }, currentPlacements: MapPlacement[]) => {
+      if (brushSize === 1) {
+        const hit = currentPlacements.find((p) => {
+          if (p.layerId !== activeLayerId) return false;
+          const pw = p.width ?? gridSize;
+          const ph = p.height ?? gridSize;
+          return worldPt.x >= p.x && worldPt.x <= p.x + pw && worldPt.y >= p.y && worldPt.y <= p.y + ph;
+        });
+        if (!hit) return { nextPlacements: currentPlacements, removedIds: [] as string[] };
+        return {
+          nextPlacements: currentPlacements.filter((p) => p.id !== hit.id),
+          removedIds: [hit.id],
+        };
+      }
+
+      const offsets = getBrushOffsets(brushSize);
+      const col = Math.floor(worldPt.x / gridSize);
+      const row = Math.floor(worldPt.y / gridSize);
+      const minX = (col + offsets[0]) * gridSize;
+      const maxX = (col + offsets[offsets.length - 1] + 1) * gridSize;
+      const minY = (row + offsets[0]) * gridSize;
+      const maxY = (row + offsets[offsets.length - 1] + 1) * gridSize;
+
+      const removedIds: string[] = [];
+      const nextPlacements = currentPlacements.filter((p) => {
+        if (p.layerId !== activeLayerId) return true;
+        const pw = p.width ?? gridSize;
+        const ph = p.height ?? gridSize;
+        const overlaps =
+          p.x < maxX && p.x + pw > minX && p.y < maxY && p.y + ph > minY;
+        if (overlaps) {
+          removedIds.push(p.id);
+          return false;
+        }
+        return true;
+      });
+      return { nextPlacements, removedIds };
+    },
+    [activeLayerId, brushSize, gridSize]
+  );
+
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     cancelFocusAnimation();
     if (showMapConfigPopover) setShowMapConfigPopover(false);
+    if (showShortcutsPopover) setShowShortcutsPopover(false);
 
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -1765,6 +2212,31 @@ export function MapGridCanvas({
       return;
     }
 
+    if (
+      tool === 'eyedropper' ||
+      (e.altKey && (tool === 'place' || tool === 'fill' || tool === 'erase'))
+    ) {
+      const hit =
+        findTopPlacementAt(worldPt.x, worldPt.y, true) ??
+        findTopPlacementAt(worldPt.x, worldPt.y, false);
+      if (hit && objectsById.has(hit.objectId)) {
+        const picked = objectsById.get(hit.objectId)!;
+        setSelectedObjectId(hit.objectId);
+        if (tool === 'eyedropper') setTool('place');
+        triggerNotice(`Picked ${picked.name}`, 'info');
+      } else {
+        triggerNotice('No global object under cursor', 'warn');
+      }
+      interactionRef.current = {
+        mode: 'none',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startPanX: pan.x,
+        startPanY: pan.y,
+      };
+      return;
+    }
+
     if (tool === 'place' && selectedObjectId && activeLayer) {
       if (activeLayer.locked) {
         triggerLockedNotice(activeLayer.name);
@@ -1776,7 +2248,44 @@ export function MapGridCanvas({
         );
         onUpdateMapData(map.id, { layers: unhidden });
       }
-      const { nextPlacements, cellKey, added } = placeObjectAt(worldPt, map.placements);
+
+      const targetCol = Math.max(0, Math.min(gridCols - 1, Math.floor(worldPt.x / gridSize)));
+      const targetRow = Math.max(0, Math.min(gridRows - 1, Math.floor(worldPt.y / gridSize)));
+
+      if (e.shiftKey && lastPaintedCellRef.current) {
+        const lineRes = paintLineBetweenCells(
+          lastPaintedCellRef.current.col,
+          lastPaintedCellRef.current.row,
+          targetCol,
+          targetRow,
+          map.placements
+        );
+        lastPaintedCellRef.current = { col: targetCol, row: targetRow };
+        interactionRef.current = {
+          mode: 'place',
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          startPanX: pan.x,
+          startPanY: pan.y,
+          lastPlaceX: worldPt.x,
+          lastPlaceY: worldPt.y,
+          didMutate: lineRes.changed,
+        };
+        if (lineRes.changed) {
+          const mainRemoved =
+            Boolean(map.mainActorPlacementId) &&
+            lineRes.removedIds.includes(map.mainActorPlacementId!);
+          onUpdateMapData(map.id, {
+            placements: lineRes.nextPlacements,
+            ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+          });
+        }
+        return;
+      }
+
+      const { nextPlacements, cellKey, added, removedIds, placedCol, placedRow } =
+        placeObjectAt(worldPt, map.placements);
+      lastPaintedCellRef.current = { col: placedCol, row: placedRow };
       interactionRef.current = {
         mode: 'place',
         startClientX: e.clientX,
@@ -1789,7 +2298,13 @@ export function MapGridCanvas({
         didMutate: added,
       };
       if (added) {
-        onUpdateMapData(map.id, { placements: nextPlacements });
+        const mainRemoved =
+          Boolean(map.mainActorPlacementId) &&
+          removedIds.includes(map.mainActorPlacementId!);
+        onUpdateMapData(map.id, {
+          placements: nextPlacements,
+          ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+        });
       }
       return;
     }
@@ -1807,6 +2322,54 @@ export function MapGridCanvas({
       }
       const startCol = Math.max(0, Math.min(gridCols - 1, Math.floor(worldPt.x / gridSize)));
       const startRow = Math.max(0, Math.min(gridRows - 1, Math.floor(worldPt.y / gridSize)));
+
+      if (fillMode === 'flood') {
+        const cells = computeFloodFillCells(startCol, startRow);
+        if (cells.length > 0) {
+          const cellKeySet = new Set(cells.map((c) => `${c.col}:${c.row}`));
+          const removedIds: string[] = [];
+          const kept = map.placements.filter((p) => {
+            if (p.layerId !== activeLayer.id) return true;
+            const cx = p.x + (p.width ?? gridSize) / 2;
+            const cy = p.y + (p.height ?? gridSize) / 2;
+            const c = Math.floor(cx / gridSize);
+            const r = Math.floor(cy / gridSize);
+            if (cellKeySet.has(`${c}:${r}`)) {
+              removedIds.push(p.id);
+              return false;
+            }
+            return true;
+          });
+          const newItems: MapPlacement[] = cells.map(({ col, row }) => ({
+            id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            objectId: selectedObjectId,
+            layerId: activeLayer.id,
+            x: col * gridSize,
+            y: row * gridSize,
+            width: gridSize,
+            height: gridSize,
+          }));
+          const nextPlacements = [...kept, ...newItems];
+          const mainRemoved =
+            Boolean(map.mainActorPlacementId) &&
+            removedIds.includes(map.mainActorPlacementId!);
+          onUpdateMapData(map.id, {
+            placements: nextPlacements,
+            ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+          });
+          recordHistory(map.layers, nextPlacements);
+          triggerNotice(`Flood filled ${cells.length} cells`, 'info');
+        }
+        interactionRef.current = {
+          mode: 'none',
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          startPanX: pan.x,
+          startPanY: pan.y,
+        };
+        return;
+      }
+
       interactionRef.current = {
         mode: 'fill',
         startClientX: e.clientX,
@@ -1831,15 +2394,17 @@ export function MapGridCanvas({
         triggerLockedNotice(activeLayer.name);
         return;
       }
-      const hit = findTopPlacementAt(worldPt.x, worldPt.y, true);
+      const { nextPlacements, removedIds } = eraseAtPoint(worldPt, map.placements);
       let didMutate = false;
-      if (hit) {
-        const nextPlacements = map.placements.filter((p) => p.id !== hit.id);
+      if (removedIds.length > 0) {
+        const mainRemoved =
+          Boolean(map.mainActorPlacementId) &&
+          removedIds.includes(map.mainActorPlacementId!);
         onUpdateMapData(map.id, {
           placements: nextPlacements,
-          ...(map.mainActorPlacementId === hit.id ? { mainActorPlacementId: null } : {}),
+          ...(mainRemoved ? { mainActorPlacementId: null } : {}),
         });
-        setSelectedPlacementIds((prev) => prev.filter((id) => id !== hit.id));
+        setSelectedPlacementIds((prev) => prev.filter((id) => !removedIds.includes(id)));
         didMutate = true;
       }
       interactionRef.current = {
@@ -1856,11 +2421,56 @@ export function MapGridCanvas({
     }
 
     const hit = findTopPlacementAt(worldPt.x, worldPt.y, true);
-    if (hit) {
-      const hitLayer = map.layers.find((l) => l.id === hit.layerId);
-      if (hitLayer?.locked) {
-        triggerLockedNotice(hitLayer.name);
-        focusPlacementOnMap(hit, true);
+    const clickedInsideMultiBounds =
+      !hit &&
+      !e.shiftKey &&
+      selectedPlacementIds.length > 1 &&
+      multiSelectionBounds !== null &&
+      worldPt.x >= multiSelectionBounds.minX &&
+      worldPt.x <= multiSelectionBounds.maxX &&
+      worldPt.y >= multiSelectionBounds.minY &&
+      worldPt.y <= multiSelectionBounds.maxY;
+
+    if (hit || clickedInsideMultiBounds) {
+      let nextIds: string[];
+      let anchorPlacement: MapPlacement | undefined;
+
+      if (hit) {
+        const hitLayer = map.layers.find((l) => l.id === hit.layerId);
+        if (hitLayer?.locked) {
+          triggerLockedNotice(hitLayer.name);
+          focusPlacementOnMap(hit, true);
+          interactionRef.current = {
+            mode: 'none',
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startPanX: pan.x,
+            startPanY: pan.y,
+          };
+          return;
+        }
+
+        if (e.shiftKey) {
+          if (selectedPlacementIds.includes(hit.id)) {
+            nextIds = selectedPlacementIds.filter((id) => id !== hit.id);
+          } else {
+            nextIds = [...selectedPlacementIds, hit.id];
+          }
+        } else {
+          if (selectedPlacementIds.includes(hit.id) && selectedPlacementIds.length > 1) {
+            nextIds = selectedPlacementIds;
+          } else {
+            nextIds = [hit.id];
+          }
+        }
+        anchorPlacement = hit;
+      } else {
+        nextIds = selectedPlacementIds;
+        anchorPlacement = map.placements.find((p) => nextIds.includes(p.id));
+      }
+
+      setSelectedPlacementIds(nextIds);
+      if (!anchorPlacement || nextIds.length === 0) {
         interactionRef.current = {
           mode: 'none',
           startClientX: e.clientX,
@@ -1871,28 +2481,29 @@ export function MapGridCanvas({
         return;
       }
 
-      let nextIds: string[];
-      if (e.shiftKey) {
-        if (selectedPlacementIds.includes(hit.id)) {
-          nextIds = selectedPlacementIds.filter((id) => id !== hit.id);
-        } else {
-          nextIds = [...selectedPlacementIds, hit.id];
-        }
-      } else {
-        if (selectedPlacementIds.includes(hit.id) && selectedPlacementIds.length > 1) {
-          nextIds = selectedPlacementIds;
-        } else {
-          nextIds = [hit.id];
-        }
+      const draggedItems = map.placements.filter((p) => nextIds.includes(p.id));
+      const hasLockedInGroup = draggedItems.some((p) => {
+        const layer = map.layers.find((l) => l.id === p.layerId);
+        return layer?.locked;
+      });
+      if (hasLockedInGroup) {
+        triggerLockedNotice('Locked layer');
+        interactionRef.current = {
+          mode: 'none',
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          startPanX: pan.x,
+          startPanY: pan.y,
+        };
+        return;
       }
-      setSelectedPlacementIds(nextIds);
 
-      const hitResolved = resolvePlacementProps(hit, objectsById, universalAssets);
+      const anyBlock = draggedItems.some(
+        (p) => resolvePlacementProps(p, objectsById, universalAssets).objectType === 'block'
+      );
       const origMap = new Map<string, { x: number; y: number }>();
-      for (const p of map.placements) {
-        if (nextIds.includes(p.id)) {
-          origMap.set(p.id, { x: p.x, y: p.y });
-        }
+      for (const p of draggedItems) {
+        origMap.set(p.id, { x: p.x, y: p.y });
       }
 
       interactionRef.current = {
@@ -1901,13 +2512,14 @@ export function MapGridCanvas({
         startClientY: e.clientY,
         startPanX: pan.x,
         startPanY: pan.y,
-        dragPlacementId: hit.id,
-        dragIsBlock: hitResolved.objectType === 'block',
+        dragPlacementId: anchorPlacement.id,
+        dragIsBlock: anyBlock,
         dragStartWorldX: worldPt.x,
         dragStartWorldY: worldPt.y,
         dragPlacementsOrig: origMap,
-        placementOrigX: hit.x,
-        placementOrigY: hit.y,
+        placementOrigX: anchorPlacement.x,
+        placementOrigY: anchorPlacement.y,
+        altClonePending: e.altKey && !e.shiftKey,
         dragActivated: false,
         didMutate: false,
       };
@@ -2019,14 +2631,23 @@ export function MapGridCanvas({
     }
 
     if (inter.mode === 'place' && selectedObjectId && activeLayer) {
+      const targetObj = objectsById.get(selectedObjectId);
+      const isFreeStroke = !snapToGrid && (targetObj?.objectType ?? 'block') !== 'block';
       const prevX = inter.lastPlaceX ?? worldPt.x;
       const prevY = inter.lastPlaceY ?? worldPt.y;
       const dist = Math.hypot(worldPt.x - prevX, worldPt.y - prevY);
-      const stepSize = Math.max(6, gridSize * 0.4);
+      if (isFreeStroke && dist < Math.max(10, gridSize * 0.75)) {
+        return;
+      }
+
+      const stepSize = isFreeStroke
+        ? Math.max(12, gridSize * 0.75)
+        : Math.max(6, gridSize * 0.4);
       const steps = Math.max(1, Math.ceil(dist / stepSize));
 
       let currentPlacementsAcc = map.placements;
       let anyAdded = false;
+      const allRemovedIds: string[] = [];
       let lastKey = inter.lastCellKey;
 
       for (let s = 1; s <= steps; s++) {
@@ -2040,6 +2661,8 @@ export function MapGridCanvas({
           currentPlacementsAcc = res.nextPlacements;
           anyAdded = true;
           lastKey = res.cellKey;
+          lastPaintedCellRef.current = { col: res.placedCol, row: res.placedRow };
+          if (res.removedIds.length > 0) allRemovedIds.push(...res.removedIds);
         }
       }
 
@@ -2049,7 +2672,13 @@ export function MapGridCanvas({
 
       if (anyAdded) {
         inter.didMutate = true;
-        onUpdateMapData(map.id, { placements: currentPlacementsAcc });
+        const mainRemoved =
+          Boolean(map.mainActorPlacementId) &&
+          allRemovedIds.includes(map.mainActorPlacementId!);
+        onUpdateMapData(map.id, {
+          placements: currentPlacementsAcc,
+          ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+        });
       }
       return;
     }
@@ -2083,15 +2712,10 @@ export function MapGridCanvas({
           x: prevX + (worldPt.x - prevX) * t,
           y: prevY + (worldPt.y - prevY) * t,
         };
-        const hit = currentPlacementsAcc.find((p) => {
-          if (p.layerId !== activeLayerId) return false;
-          const pw = p.width ?? gridSize;
-          const ph = p.height ?? gridSize;
-          return pt.x >= p.x && pt.x <= p.x + pw && pt.y >= p.y && pt.y <= p.y + ph;
-        });
-        if (hit) {
-          currentPlacementsAcc = currentPlacementsAcc.filter((p) => p.id !== hit.id);
-          removedIds.push(hit.id);
+        const res = eraseAtPoint(pt, currentPlacementsAcc);
+        if (res.removedIds.length > 0) {
+          currentPlacementsAcc = res.nextPlacements;
+          removedIds.push(...res.removedIds);
           didRemoveAny = true;
         }
       }
@@ -2129,6 +2753,7 @@ export function MapGridCanvas({
       inter.placementOrigX !== undefined &&
       inter.placementOrigY !== undefined
     ) {
+      let basePlacements = map.placements;
       if (!inter.dragActivated) {
         const screenDist = Math.hypot(
           e.clientX - inter.startClientX,
@@ -2136,7 +2761,41 @@ export function MapGridCanvas({
         );
         if (screenDist < 5) return;
         inter.dragActivated = true;
+
+        if (inter.altClonePending && inter.dragPlacementsOrig && inter.dragPlacementsOrig.size > 0) {
+          inter.altClonePending = false;
+          const origIds = Array.from(inter.dragPlacementsOrig.keys());
+          const newOrigMap = new Map<string, { x: number; y: number }>();
+          const clones: MapPlacement[] = [];
+          let newAnchorId = inter.dragPlacementId;
+
+          for (const p of map.placements) {
+            if (origIds.includes(p.id)) {
+              const cloneId = `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+              if (p.id === inter.dragPlacementId) newAnchorId = cloneId;
+              newOrigMap.set(cloneId, { x: p.x, y: p.y });
+              clones.push({
+                ...p,
+                id: cloneId,
+                override: clonePlacementOverride(p.override),
+              });
+            }
+          }
+
+          if (clones.length > 0) {
+            inter.dragPlacementsOrig = newOrigMap;
+            inter.dragPlacementId = newAnchorId;
+            inter.didMutate = true;
+            basePlacements = [...map.placements, ...clones];
+            setSelectedPlacementIds(clones.map((c) => c.id));
+            triggerNotice(
+              `Cloned ${clones.length} ${clones.length === 1 ? 'object' : 'objects'}`,
+              'info'
+            );
+          }
+        }
       }
+
       const dx = worldPt.x - inter.dragStartWorldX;
       const dy = worldPt.y - inter.dragStartWorldY;
       const rawX = inter.placementOrigX + dx;
@@ -2153,7 +2812,7 @@ export function MapGridCanvas({
 
       if (inter.dragPlacementsOrig && inter.dragPlacementsOrig.size > 0) {
         const origMap = inter.dragPlacementsOrig;
-        const nextPlacements = map.placements.map((p) => {
+        const nextPlacements = basePlacements.map((p) => {
           const orig = origMap.get(p.id);
           if (orig) {
             return { ...p, x: orig.x + stepX, y: orig.y + stepY };
@@ -2162,7 +2821,7 @@ export function MapGridCanvas({
         });
         onUpdateMapData(map.id, { placements: nextPlacements });
       } else {
-        const nextPlacements = map.placements.map((p) =>
+        const nextPlacements = basePlacements.map((p) =>
           p.id === inter.dragPlacementId ? { ...p, x: nextX, y: nextY } : p
         );
         onUpdateMapData(map.id, { placements: nextPlacements });
@@ -2316,38 +2975,63 @@ export function MapGridCanvas({
     if (inter.mode === 'fill' && fillRectPreview && selectedObjectId && activeLayer) {
       const { minCol, maxCol, minRow, maxRow } = fillRectPreview;
       const newItems: MapPlacement[] = [];
-      const occupied = new Set<string>();
+      let working = map.placements;
+      const removedIds: string[] = [];
+
+      const existingMap = new Map<string, MapPlacement[]>();
       for (const p of map.placements) {
         if (p.layerId === activeLayer.id) {
-          occupied.add(`${p.x}:${p.y}:${p.objectId}`);
+          const key = `${p.x}:${p.y}`;
+          const list = existingMap.get(key) ?? [];
+          list.push(p);
+          existingMap.set(key, list);
         }
       }
 
+      const toRemoveSet = new Set<string>();
       for (let r = minRow; r <= maxRow; r++) {
         for (let c = minCol; c <= maxCol; c++) {
           const x = c * gridSize;
           const y = r * gridSize;
-          const key = `${x}:${y}:${selectedObjectId}`;
-          if (!occupied.has(key)) {
-            newItems.push({
-              id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              objectId: selectedObjectId,
-              layerId: activeLayer.id,
-              x,
-              y,
-              width: gridSize,
-              height: gridSize,
-            });
-            occupied.add(key);
+          const cellItems = existingMap.get(`${x}:${y}`) ?? [];
+          if (cellItems.some((p) => p.objectId === selectedObjectId)) {
+            continue;
           }
+          if (cellItems.length > 0) {
+            if (!overwriteCells) continue;
+            for (const rem of cellItems) {
+              toRemoveSet.add(rem.id);
+              removedIds.push(rem.id);
+            }
+          }
+          newItems.push({
+            id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            objectId: selectedObjectId,
+            layerId: activeLayer.id,
+            x,
+            y,
+            width: gridSize,
+            height: gridSize,
+          });
         }
       }
 
+      if (toRemoveSet.size > 0) {
+        working = working.filter((p) => !toRemoveSet.has(p.id));
+      }
+
       setFillRectPreview(null);
-      if (newItems.length > 0) {
-        const nextPlacements = [...map.placements, ...newItems];
-        onUpdateMapData(map.id, { placements: nextPlacements });
+      if (newItems.length > 0 || removedIds.length > 0) {
+        const nextPlacements = [...working, ...newItems];
+        const mainRemoved =
+          Boolean(map.mainActorPlacementId) &&
+          removedIds.includes(map.mainActorPlacementId!);
+        onUpdateMapData(map.id, {
+          placements: nextPlacements,
+          ...(mainRemoved ? { mainActorPlacementId: null } : {}),
+        });
         recordHistory(map.layers, nextPlacements);
+        triggerNotice(`Filled ${newItems.length} cells`, 'info');
       }
       interactionRef.current = {
         mode: 'none',
@@ -2366,7 +3050,7 @@ export function MapGridCanvas({
       movedScreenDist < 5
     ) {
       const clickedPlacement = map.placements.find((p) => p.id === inter.dragPlacementId);
-      if (clickedPlacement) {
+      if (clickedPlacement && selectedPlacementIds.length <= 1) {
         focusPlacementOnMap(clickedPlacement, true);
       }
     }
@@ -2651,10 +3335,42 @@ export function MapGridCanvas({
   const hoverInsideBoard =
     hoverWorld !== null && isWithinBoard(hoverWorld.x, hoverWorld.y);
   const activeIsBlock = (activeObject?.objectType ?? 'block') === 'block';
+  const shouldSnapHover =
+    tool === 'fill' ||
+    ((tool === 'place' || tool === 'erase') && (activeIsBlock || snapToGrid));
   const hoverSnap =
     hoverWorld && hoverInsideBoard
-      ? snapCoord(hoverWorld.x, hoverWorld.y, tool === 'place' && activeIsBlock)
+      ? snapCoord(hoverWorld.x, hoverWorld.y, shouldSnapHover)
       : null;
+
+  const floodPreviewCells = useMemo(() => {
+    if (
+      tool !== 'fill' ||
+      fillMode !== 'flood' ||
+      !hoverInsideBoard ||
+      !hoverWorld ||
+      !selectedObjectId ||
+      !activeLayer ||
+      fillRectPreview
+    ) {
+      return [];
+    }
+    const col = Math.max(0, Math.min(gridCols - 1, Math.floor(hoverWorld.x / gridSize)));
+    const row = Math.max(0, Math.min(gridRows - 1, Math.floor(hoverWorld.y / gridSize)));
+    return computeFloodFillCells(col, row);
+  }, [
+    activeLayer,
+    computeFloodFillCells,
+    fillMode,
+    fillRectPreview,
+    gridCols,
+    gridRows,
+    gridSize,
+    hoverInsideBoard,
+    hoverWorld,
+    selectedObjectId,
+    tool,
+  ]);
 
   const activeGlobalCreateType: ObjectAssetType =
     globalTab === 'all' ? 'block' : globalTab;
@@ -3120,6 +3836,8 @@ export function MapGridCanvas({
             spacePressed || tool === 'pan'
               ? 'cursor-grab active:cursor-grabbing'
               : (tool === 'place' && activeObject) ||
+                (tool === 'fill' && activeObject) ||
+                tool === 'eyedropper' ||
                 tool === 'anchor-main-actor' ||
                 tool === 'pick-camera-center'
               ? 'cursor-crosshair'
@@ -3424,54 +4142,101 @@ export function MapGridCanvas({
                   </g>
                 );
               })()}
+
+              {floodPreviewCells.length > 0 && (
+                <g>
+                  {floodPreviewCells.map(({ col, row }) => (
+                    <rect
+                      key={`flood-${col}-${row}`}
+                      x={col * gridSize + activeLayerShift.x}
+                      y={row * gridSize + activeLayerShift.y}
+                      width={gridSize}
+                      height={gridSize}
+                      fill="rgba(168, 199, 250, 0.25)"
+                      stroke="rgba(168, 199, 250, 0.72)"
+                      strokeWidth={1 / zoom}
+                    />
+                  ))}
+                </g>
+              )}
             </svg>
 
-            {/* Hover Cell Preview */}
-            {hoverSnap && (tool === 'place' || tool === 'erase' || tool === 'fill') && (
-              <div
-                style={{
-                  transform: `translate3d(${hoverSnap.x + activeLayerShift.x}px, ${hoverSnap.y + activeLayerShift.y}px, 0)`,
-                  width: `${gridSize}px`,
-                  height: `${gridSize}px`,
-                  borderColor:
-                    tool === 'erase' ? 'rgba(255,180,171,0.9)' : hoverHighlightStroke,
-                  borderWidth: `${Math.max(1, 1.5 / zoom)}px`,
-                }}
-                className={`absolute top-0 left-0 z-20 flex items-center justify-center border ${
-                  tool === 'erase' ? 'bg-red-500/15' : 'bg-white/5'
-                }`}
-              >
-                {(tool === 'place' || tool === 'fill') && activeObject && (
-                  <div className="w-full h-full opacity-65 flex items-center justify-center">
-                    {activeObjectSprite ? (
-                      <img
-                        src={activeObjectSprite.dataUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className={`w-full h-full object-contain ${
-                          textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
-                        }`}
-                      />
-                    ) : (
-                      <ObjectTypeGlyph
-                        type={activeObject.objectType}
-                        className="w-4 h-4 text-black"
-                      />
-                    )}
+            {/* Hover Brush / Eraser / Fill Preview */}
+            {hoverSnap &&
+              (tool === 'place' || tool === 'erase' || (tool === 'fill' && fillMode === 'rect')) &&
+              (() => {
+                const isBrushFootprint = tool === 'place' || tool === 'erase';
+                const footprintCount = isBrushFootprint ? brushSize : 1;
+                const offsets = isBrushFootprint ? getBrushOffsets(brushSize) : [0];
+                const minOffset = offsets[0];
+                const previewX = hoverSnap.x + minOffset * gridSize + activeLayerShift.x;
+                const previewY = hoverSnap.y + minOffset * gridSize + activeLayerShift.y;
+                const previewSize = footprintCount * gridSize;
+                return (
+                  <div
+                    style={{
+                      transform: `translate3d(${previewX}px, ${previewY}px, 0)`,
+                      width: `${previewSize}px`,
+                      height: `${previewSize}px`,
+                      borderColor:
+                        tool === 'erase' ? 'rgba(255,180,171,0.9)' : hoverHighlightStroke,
+                      borderWidth: `${Math.max(1, 1.5 / zoom)}px`,
+                    }}
+                    className={`absolute top-0 left-0 z-20 grid border ${
+                      tool === 'erase' ? 'bg-red-500/15' : 'bg-white/5'
+                    }`}
+                  >
+                    <div
+                      style={{
+                        gridTemplateColumns: `repeat(${footprintCount}, minmax(0, 1fr))`,
+                        gridTemplateRows: `repeat(${footprintCount}, minmax(0, 1fr))`,
+                      }}
+                      className="w-full h-full grid"
+                    >
+                      {offsets.map((dr) =>
+                        offsets.map((dc) => (
+                          <div
+                            key={`cell-${dc}-${dr}`}
+                            className={`flex items-center justify-center ${
+                              footprintCount > 1 ? 'border border-white/20' : ''
+                            }`}
+                          >
+                            {(tool === 'place' || tool === 'fill') && activeObject && (
+                              <div className="w-full h-full opacity-65 flex items-center justify-center">
+                                {activeObjectSprite ? (
+                                  <img
+                                    src={activeObjectSprite.dataUrl}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className={`w-full h-full object-contain ${
+                                      textureFilter === 'nearest' ? '[image-rendering:pixelated]' : ''
+                                    }`}
+                                  />
+                                ) : (
+                                  <ObjectTypeGlyph
+                                    type={activeObject.objectType}
+                                    className="w-4 h-4 text-black"
+                                  />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
+                );
+              })()}
 
             {/* Fill Rect Preview */}
             {fillRectPreview && (() => {
               const x = fillRectPreview.minCol * gridSize;
               const y = fillRectPreview.minRow * gridSize;
-              const w = (fillRectPreview.maxCol - fillRectPreview.minCol + 1) * gridSize;
-              const h = (fillRectPreview.maxRow - fillRectPreview.minRow + 1) * gridSize;
-              const count =
-                (fillRectPreview.maxCol - fillRectPreview.minCol + 1) *
-                (fillRectPreview.maxRow - fillRectPreview.minRow + 1);
+              const cols = fillRectPreview.maxCol - fillRectPreview.minCol + 1;
+              const rows = fillRectPreview.maxRow - fillRectPreview.minRow + 1;
+              const w = cols * gridSize;
+              const h = rows * gridSize;
+              const count = cols * rows;
               return (
                 <div
                   style={{
@@ -3481,12 +4246,29 @@ export function MapGridCanvas({
                   }}
                   className="absolute top-0 left-0 z-20 pointer-events-none border-2 border-dashed border-[#A8C7FA] bg-[#A8C7FA]/20 flex items-center justify-center"
                 >
-                  <span className="px-2 py-0.5 rounded-full bg-[#171A23]/90 text-[#A8C7FA] text-[10px] font-mono font-semibold tracking-wide border border-[#A8C7FA]/40 shadow-sm pointer-events-none">
-                    {count} {count === 1 ? 'bloque' : 'bloques'}
+                  <span className="px-2 py-0.5 rounded-full bg-[#171A23]/92 text-[#A8C7FA] text-[10px] font-mono font-semibold tracking-wide border border-[#A8C7FA]/40 shadow-sm pointer-events-none whitespace-nowrap">
+                    {count} {count === 1 ? 'cell' : 'cells'} ({cols}×{rows})
                   </span>
                 </div>
               );
             })()}
+
+            {/* Multi-Selection Group Bounds */}
+            {multiSelectionBounds && (
+              <div
+                style={{
+                  transform: `translate3d(${multiSelectionBounds.minX + activeLayerShift.x}px, ${multiSelectionBounds.minY + activeLayerShift.y}px, 0)`,
+                  width: `${multiSelectionBounds.width}px`,
+                  height: `${multiSelectionBounds.height}px`,
+                }}
+                className="absolute top-0 left-0 z-20 pointer-events-none border border-dashed border-[#A8C7FA]/90 bg-[#A8C7FA]/6 rounded-[2px]"
+              >
+                <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded-full bg-[#171A23]/92 text-[#A8C7FA] text-[9px] font-mono font-semibold ring-1 ring-[#A8C7FA]/35 whitespace-nowrap shadow">
+                  {selectedPlacementIds.length} selected · {Math.round(multiSelectionBounds.width)}×
+                  {Math.round(multiSelectionBounds.height)}
+                </span>
+              </div>
+            )}
 
             {/* Marquee Selection Box */}
             {marqueeBox && (() => {
@@ -3532,7 +4314,7 @@ export function MapGridCanvas({
                 </span>
                 {hasUnsavedChanges && (
                   <span
-                    title="Cambios sin guardar"
+                    title="Unsaved changes"
                     className="w-2 h-2 rounded-full bg-[#FBBF24] shrink-0"
                   />
                 )}
@@ -3541,7 +4323,7 @@ export function MapGridCanvas({
               <button
                 type="button"
                 onClick={handleSaveMap}
-                title="Guardar cambios del mapa (Ctrl+S)"
+                title="Save map changes (Ctrl+S)"
                 className={`m3-motion m3-press h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-lg shrink-0 ${
                   hasUnsavedChanges
                     ? 'bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F]'
@@ -3553,13 +4335,13 @@ export function MapGridCanvas({
                 {savedNotice && !hasUnsavedChanges ? (
                   <>
                     <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Guardado</span>
+                    <span className="hidden sm:inline">Saved</span>
                   </>
                 ) : (
                   <>
                     <Save className="w-3.5 h-3.5" aria-hidden="true" />
                     <span className="hidden sm:inline">
-                      {hasUnsavedChanges ? 'Guardar*' : 'Guardar'}
+                      {hasUnsavedChanges ? 'Save*' : 'Save'}
                     </span>
                   </>
                 )}
@@ -3618,28 +4400,15 @@ export function MapGridCanvas({
               )}
             </div>
 
-            {/* Right: Select/Pan + Live Coords + Zoom Capsule */}
+            {/* Right: Pan + Grid + Coords + Zoom + Shortcuts Capsule */}
             <div
               onPointerDown={(e) => e.stopPropagation()}
               className="flex items-center gap-0.5 px-1.5 py-1 bg-[#1E222E]/90 backdrop-blur-md ring-1 ring-white/10 rounded-full text-[11px] font-mono tabular-nums text-[#DAE2F9] shadow-xl pointer-events-auto shrink-0"
             >
               <button
                 type="button"
-                onClick={() => setTool('select')}
-                title="Select & Move"
-                aria-label="Select and move"
-                className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
-                  tool === 'select'
-                    ? 'bg-[#A8C7FA] text-[#062E6F]'
-                    : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <MousePointer2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setTool('pan')}
-                title="Pan View (or hold Space)"
+                onClick={() => setTool((prev) => (prev === 'pan' ? 'select' : 'pan'))}
+                title="Pan View (H or hold Space)"
                 aria-label="Pan view"
                 className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
                   tool === 'pan'
@@ -3648,6 +4417,19 @@ export function MapGridCanvas({
                 }`}
               >
                 <Hand className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGrid((v) => !v)}
+                title={showGrid ? 'Hide Grid (G)' : 'Show Grid (G)'}
+                aria-label="Toggle grid"
+                className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                  showGrid
+                    ? 'bg-[#244075] text-[#D6E3FF]'
+                    : 'text-[#9CA4BA] hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Grid3X3 className="w-3.5 h-3.5" />
               </button>
 
               <div className="w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
@@ -3687,14 +4469,64 @@ export function MapGridCanvas({
               <button
                 type="button"
                 onClick={() => centerBoardInView()}
-                title="Center map"
+                title="Center map (0)"
                 aria-label="Center map"
                 className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
               >
                 <LocateFixed className="w-3.5 h-3.5" />
               </button>
+              <button
+                type="button"
+                onClick={() => setShowShortcutsPopover((v) => !v)}
+                title="Keyboard Shortcuts (?)"
+                aria-label="Keyboard shortcuts"
+                className={`m3-motion w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                  showShortcutsPopover
+                    ? 'bg-[#A8C7FA] text-[#062E6F]'
+                    : 'text-[#9CA4BA] hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
+
+          {showShortcutsPopover && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-15 right-20 z-40 w-72 bg-[#1E222E]/96 backdrop-blur-md ring-1 ring-white/12 rounded-2xl p-3.5 shadow-2xl space-y-2.5 text-xs"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+                <span className="font-display font-semibold text-[#E4E6F0]">
+                  Editor Shortcuts
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowShortcutsPopover(false)}
+                  aria-label="Close shortcuts"
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-[1fr_auto] gap-y-1.5 gap-x-3 text-[11px]">
+                <span className="text-[#C4C9DB]">Select / Multi-select</span>
+                <span className="font-mono text-[#A8C7FA]">V · Shift+Click</span>
+                <span className="text-[#C4C9DB]">Clone &amp; move selection</span>
+                <span className="font-mono text-[#A8C7FA]">Alt+Drag</span>
+                <span className="text-[#C4C9DB]">Continuous brush / size</span>
+                <span className="font-mono text-[#A8C7FA]">B · [ / ]</span>
+                <span className="text-[#C4C9DB]">Straight line paint</span>
+                <span className="font-mono text-[#A8C7FA]">Shift+Click</span>
+                <span className="text-[#C4C9DB]">Fill / Eraser / Picker</span>
+                <span className="font-mono text-[#A8C7FA]">R · E · I</span>
+                <span className="text-[#C4C9DB]">Copy / Cut / Paste / Dup</span>
+                <span className="font-mono text-[#A8C7FA]">Ctrl+C/X/V/D</span>
+                <span className="text-[#C4C9DB]">Grid / Snap / Pan / Fit</span>
+                <span className="font-mono text-[#A8C7FA]">G · M · Space · 0</span>
+              </div>
+            </div>
+          )}
 
           {/* Floating Right-Edge Vertical Action Rail (Builda-inspired) */}
           <aside
@@ -4342,7 +5174,7 @@ export function MapGridCanvas({
           )}
 
           {/* Interactive Anchor / Static Camera Pick Prompt */}
-          {(tool === 'anchor-main-actor' || tool === 'pick-camera-center') && !lockedNotice && (
+          {(tool === 'anchor-main-actor' || tool === 'pick-camera-center') && !canvasNotice && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
               className="absolute top-15 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 bg-[#232836]/95 backdrop-blur-md ring-1 ring-white/12 rounded-full text-xs font-medium text-[#E4E6F0] shadow-xl"
@@ -4370,15 +5202,25 @@ export function MapGridCanvas({
             </div>
           )}
 
-          {/* Locked Layer Notice */}
-          {lockedNotice && (
-            <div className="absolute top-15 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3.5 py-1.5 bg-[#5C1E24]/95 backdrop-blur-md ring-1 ring-[#FFB4AB]/30 rounded-full text-xs font-medium text-[#FFDAD6] pointer-events-none shadow-xl">
-              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{lockedNotice}</span>
+          {/* Canvas Feedback Toast */}
+          {canvasNotice && (
+            <div
+              className={`absolute top-15 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3.5 py-1.5 backdrop-blur-md ring-1 rounded-full text-xs font-medium pointer-events-none shadow-xl ${
+                canvasNotice.tone === 'warn'
+                  ? 'bg-[#5C1E24]/95 ring-[#FFB4AB]/30 text-[#FFDAD6]'
+                  : 'bg-[#1E2538]/95 ring-[#A8C7FA]/35 text-[#D6E3FF]'
+              }`}
+            >
+              {canvasNotice.tone === 'warn' ? (
+                <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <Check className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+              )}
+              <span>{canvasNotice.text}</span>
             </div>
           )}
 
-          {/* Floating Bottom Corner Strip above Bottom Sheet (Layer trigger + Selected quick actions + Grid/Free & Eraser) */}
+          {/* Floating Bottom Corner Strip above Bottom Sheet (Layer trigger + Selected quick actions + Grid/Free & Tools) */}
           <div className="absolute bottom-3 inset-x-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
             {/* Bottom-Left: Active Layer Trigger Pill */}
             <div onPointerDown={(e) => e.stopPropagation()} className="pointer-events-auto">
@@ -4403,37 +5245,47 @@ export function MapGridCanvas({
             {selectedPlacementIds.length > 1 && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto flex items-center gap-1.5 p-1.5 bg-[#171A23]/96 backdrop-blur-md ring-1 ring-[#A8C7FA]/40 rounded-full shadow-2xl"
+                className="pointer-events-auto flex items-center gap-1 p-1.5 bg-[#171A23]/96 backdrop-blur-md ring-1 ring-[#A8C7FA]/40 rounded-full shadow-2xl"
               >
                 <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#244075]/80 text-[#D6E3FF] text-xs font-semibold">
                   <span className="font-mono tabular-nums">{selectedPlacementIds.length}</span>
-                  <span className="hidden xs:inline">seleccionados</span>
+                  <span className="hidden xs:inline">selected</span>
                 </div>
                 <button
                   type="button"
                   onClick={handleDuplicateSelectedPlacements}
-                  title="Duplicar selección (Ctrl+D)"
-                  aria-label="Duplicar selección"
+                  title="Duplicate selection (Ctrl+D)"
+                  aria-label="Duplicate selection"
                   className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5 text-[#A8C7FA]" />
-                  <span className="hidden sm:inline">Duplicar</span>
+                  <span className="hidden sm:inline">Duplicate</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleCopySelectedPlacements}
-                  title="Copiar selección (Ctrl+C)"
-                  aria-label="Copiar selección"
+                  title="Copy selection (Ctrl+C)"
+                  aria-label="Copy selection"
                   className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5 text-[#C4C9DB]" />
-                  <span className="hidden sm:inline">Copiar</span>
+                  <span className="hidden sm:inline">Copy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCutSelectedPlacements}
+                  title="Cut selection (Ctrl+X)"
+                  aria-label="Cut selection"
+                  className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <Scissors className="w-3.5 h-3.5 text-[#C4C9DB]" />
+                  <span className="hidden sm:inline">Cut</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleSnapSelectedToGrid}
-                  title="Alinear selección a cuadrícula"
-                  aria-label="Alinear selección a cuadrícula"
+                  title="Snap selection to grid"
+                  aria-label="Snap selection to grid"
                   className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-[#DAE2F9] hover:text-white hover:bg-white/10 cursor-pointer"
                 >
                   <Magnet className="w-3.5 h-3.5 text-[#A8C7FA]" />
@@ -4442,18 +5294,18 @@ export function MapGridCanvas({
                 <button
                   type="button"
                   onClick={handleDeleteSelectedPlacements}
-                  title="Eliminar seleccionados (Supr)"
-                  aria-label="Eliminar seleccionados"
+                  title="Delete selected (Del)"
+                  aria-label="Delete selected"
                   className="m3-motion m3-press h-8 px-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#5C1E24]/80 hover:bg-[#70262D] text-[#FFDAD6] text-xs font-semibold cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Borrar</span>
+                  <span className="hidden sm:inline">Delete</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedPlacementIds([])}
-                  title="Deseleccionar todo (Esc)"
-                  aria-label="Deseleccionar todo"
+                  title="Deselect all (Esc)"
+                  aria-label="Deselect all"
                   className="m3-motion m3-press w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -4524,137 +5376,240 @@ export function MapGridCanvas({
               </div>
             )}
 
-            {/* Bottom-Right: Tool selection, Placement Mode, and Paste */}
+            {/* Bottom-Right: Contextual Brush/Fill Options + Tool Dock + Paste */}
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto flex items-center gap-1.5"
+              className="pointer-events-auto flex flex-col items-end gap-1.5"
             >
-              {selectedPlacementIds.length === 0 && (
-                <div
-                  className="flex items-center bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full p-0.5 shadow-lg"
-                  title="Movement mode for non-blocks"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSnapToGrid(true)}
-                    className={`m3-motion inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
-                      snapToGrid
-                        ? 'bg-[#244075] text-[#D6E3FF]'
-                        : 'text-[#9CA4BA] hover:text-white'
-                    }`}
-                  >
-                    <Magnet className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span className="hidden sm:inline">Grid</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSnapToGrid(false)}
-                    className={`m3-motion inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
-                      !snapToGrid
-                        ? 'bg-[#244075] text-[#D6E3FF]'
-                        : 'text-[#9CA4BA] hover:text-white'
-                    }`}
-                  >
-                    <Move className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span className="hidden sm:inline">Free</span>
-                  </button>
+              {(tool === 'place' || tool === 'fill' || tool === 'erase') && (
+                <div className="flex items-center gap-1 px-2 py-1 bg-[#171A23]/94 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-lg text-[11px]">
+                  {(tool === 'place' || tool === 'erase') && (
+                    <div className="flex items-center gap-0.5">
+                      {([1, 2, 3] as BrushSize[]).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setBrushSize(sz)}
+                          title={`Brush size ${sz}×${sz} ([ / ])`}
+                          className={`m3-motion h-6 px-2 rounded-full font-mono text-[10px] font-semibold cursor-pointer ${
+                            brushSize === sz
+                              ? 'bg-[#244075] text-[#D6E3FF]'
+                              : 'text-[#9CA4BA] hover:text-white hover:bg-white/8'
+                          }`}
+                        >
+                          {sz}×{sz}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {tool === 'fill' && (
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setFillMode('rect')}
+                        title="Rectangular drag fill"
+                        className={`m3-motion inline-flex items-center gap-1 h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer ${
+                          fillMode === 'rect'
+                            ? 'bg-[#244075] text-[#D6E3FF]'
+                            : 'text-[#9CA4BA] hover:text-white hover:bg-white/8'
+                        }`}
+                      >
+                        <Square className="w-3 h-3" />
+                        <span>Rect</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFillMode('flood')}
+                        title="Flood fill connected matching cells"
+                        className={`m3-motion inline-flex items-center gap-1 h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer ${
+                          fillMode === 'flood'
+                            ? 'bg-[#244075] text-[#D6E3FF]'
+                            : 'text-[#9CA4BA] hover:text-white hover:bg-white/8'
+                        }`}
+                      >
+                        <PaintBucket className="w-3 h-3" />
+                        <span>Flood</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {(tool === 'place' || (tool === 'fill' && fillMode === 'rect')) && (
+                    <>
+                      <div className="w-px h-3.5 bg-white/12 mx-0.5" aria-hidden="true" />
+                      <button
+                        type="button"
+                        onClick={() => setOverwriteCells((v) => !v)}
+                        title={
+                          overwriteCells
+                            ? 'Replace different objects in painted cells'
+                            : 'Skip already occupied cells'
+                        }
+                        className={`m3-motion h-6 px-2 rounded-full text-[10px] font-semibold cursor-pointer ${
+                          overwriteCells
+                            ? 'bg-[#2B3750] text-[#A8C7FA]'
+                            : 'text-[#9CA4BA] hover:text-white hover:bg-white/8'
+                        }`}
+                      >
+                        {overwriteCells ? 'Replace' : 'Keep'}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
 
-              <div className="flex items-center gap-0.5 p-1 bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-lg">
-                <button
-                  type="button"
-                  onClick={() => setTool('select')}
-                  title="Seleccionar (V) · Shift+clic o arrastrar para selección múltiple"
-                  aria-label="Seleccionar"
-                  className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
-                    tool === 'select'
-                      ? 'bg-[#A8C7FA] text-[#062E6F]'
-                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[11px] font-semibold hidden md:inline">Sel</span>
-                </button>
+              <div className="flex items-center gap-1.5">
+                {selectedPlacementIds.length === 0 && (
+                  <div
+                    className="flex items-center bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full p-0.5 shadow-lg"
+                    title="Movement mode for non-blocks (M)"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSnapToGrid(true)}
+                      className={`m3-motion inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                        snapToGrid
+                          ? 'bg-[#244075] text-[#D6E3FF]'
+                          : 'text-[#9CA4BA] hover:text-white'
+                      }`}
+                    >
+                      <Magnet className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span className="hidden sm:inline">Grid</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSnapToGrid(false)}
+                      className={`m3-motion inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                        !snapToGrid
+                          ? 'bg-[#244075] text-[#D6E3FF]'
+                          : 'text-[#9CA4BA] hover:text-white'
+                      }`}
+                    >
+                      <Move className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span className="hidden sm:inline">Free</span>
+                    </button>
+                  </div>
+                )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
-                      const first = universalAssets.find((a) => a.kind === 'object');
-                      if (first) setSelectedObjectId(first.id);
-                    }
-                    setTool('place');
-                    setSelectedPlacementIds([]);
-                    setBottomDockCollapsed(false);
-                  }}
-                  title={activeObject ? `Pincel continuo (B) · ${activeObject.name}` : 'Pincel continuo (B)'}
-                  aria-label="Pincel"
-                  className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
-                    tool === 'place'
-                      ? 'bg-[#A8C7FA] text-[#062E6F]'
-                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  <Stamp className="w-3.5 h-3.5 shrink-0" />
-                  {activeObject && tool === 'place' ? (
-                    <span className="text-[11px] font-semibold max-w-[78px] truncate hidden sm:inline">
-                      {activeObject.name}
-                    </span>
-                  ) : (
-                    <span className="text-[11px] font-semibold hidden md:inline">Pincel</span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
-                      const first = universalAssets.find((a) => a.kind === 'object');
-                      if (first) setSelectedObjectId(first.id);
-                    }
-                    setTool('fill');
-                    setSelectedPlacementIds([]);
-                    setBottomDockCollapsed(false);
-                  }}
-                  title={activeObject ? `Pincel de relleno rectangular (R) · ${activeObject.name}` : 'Pincel de relleno (R)'}
-                  aria-label="Relleno"
-                  className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
-                    tool === 'fill'
-                      ? 'bg-[#A8C7FA] text-[#062E6F]'
-                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  <PaintBucket className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[11px] font-semibold hidden md:inline">Relleno</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setTool((prev) => (prev === 'erase' ? 'select' : 'erase'))}
-                  title="Borrador continuo (E)"
-                  aria-label="Borrador"
-                  className={`m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
-                    tool === 'erase'
-                      ? 'bg-[#5C1E24] text-[#FFDAD6] ring-1 ring-[#FFB4AB]/40'
-                      : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  <Eraser className="w-3.5 h-3.5" />
-                </button>
-
-                {clipboardCount > 0 && (
+                <div className="flex items-center gap-0.5 p-1 bg-[#1E222E]/92 backdrop-blur-md ring-1 ring-white/12 rounded-full shadow-lg">
                   <button
                     type="button"
-                    onClick={handlePastePlacements}
-                    title={`Pegar ${clipboardCount} objetos del portapapeles (Ctrl+V)`}
-                    aria-label={`Pegar ${clipboardCount} objetos`}
-                    className="m3-motion m3-press h-7 px-2 flex items-center gap-1 rounded-full bg-[#244075] text-[#D6E3FF] hover:bg-[#325699] text-[11px] font-semibold cursor-pointer"
+                    onClick={() => setTool('select')}
+                    title="Select & Move (V) · Shift+click or drag for multi-select · Alt+drag to clone"
+                    aria-label="Select"
+                    className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
+                      tool === 'select'
+                        ? 'bg-[#A8C7FA] text-[#062E6F]'
+                        : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                    }`}
                   >
-                    <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
-                    <span className="tabular-nums font-mono">{clipboardCount}</span>
+                    <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-[11px] font-semibold hidden md:inline">Select</span>
                   </button>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
+                        const first = universalAssets.find((a) => a.kind === 'object');
+                        if (first) setSelectedObjectId(first.id);
+                      }
+                      setTool('place');
+                      setSelectedPlacementIds([]);
+                      setBottomDockCollapsed(false);
+                    }}
+                    title={
+                      activeObject
+                        ? `Continuous brush (B) · ${activeObject.name} · Shift+click for line`
+                        : 'Continuous brush (B)'
+                    }
+                    aria-label="Brush"
+                    className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
+                      tool === 'place'
+                        ? 'bg-[#A8C7FA] text-[#062E6F]'
+                        : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Paintbrush className="w-3.5 h-3.5 shrink-0" />
+                    {activeObject && tool === 'place' ? (
+                      <span className="text-[11px] font-semibold max-w-[78px] truncate hidden sm:inline">
+                        {activeObject.name}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-semibold hidden md:inline">Brush</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!selectedObjectId && universalAssets.some((a) => a.kind === 'object')) {
+                        const first = universalAssets.find((a) => a.kind === 'object');
+                        if (first) setSelectedObjectId(first.id);
+                      }
+                      setTool('fill');
+                      setSelectedPlacementIds([]);
+                      setBottomDockCollapsed(false);
+                    }}
+                    title={
+                      activeObject
+                        ? `Fill tool (R) · ${fillMode === 'flood' ? 'Flood' : 'Rect'} · ${activeObject.name}`
+                        : 'Fill tool (R)'
+                    }
+                    aria-label="Fill"
+                    className={`m3-motion m3-press h-7 px-2.5 flex items-center gap-1 rounded-full cursor-pointer ${
+                      tool === 'fill'
+                        ? 'bg-[#A8C7FA] text-[#062E6F]'
+                        : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <PaintBucket className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-[11px] font-semibold hidden md:inline">Fill</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTool((prev) => (prev === 'erase' ? 'select' : 'erase'))}
+                    title="Continuous eraser (E)"
+                    aria-label="Eraser"
+                    className={`m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                      tool === 'erase'
+                        ? 'bg-[#5C1E24] text-[#FFDAD6] ring-1 ring-[#FFB4AB]/40'
+                        : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTool((prev) => (prev === 'eyedropper' ? 'select' : 'eyedropper'))
+                    }
+                    title="Eyedropper (I or Alt+Click while painting)"
+                    aria-label="Eyedropper"
+                    className={`m3-motion m3-press w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                      tool === 'eyedropper'
+                        ? 'bg-[#A8C7FA] text-[#062E6F]'
+                        : 'text-[#DAE2F9] hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Pipette className="w-3.5 h-3.5" />
+                  </button>
+
+                  {clipboardCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handlePastePlacements}
+                      title={`Paste ${clipboardCount} objects at cursor (Ctrl+V)`}
+                      aria-label={`Paste ${clipboardCount} objects`}
+                      className="m3-motion m3-press h-7 px-2 flex items-center gap-1 rounded-full bg-[#244075] text-[#D6E3FF] hover:bg-[#325699] text-[11px] font-semibold cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+                      <span className="tabular-nums font-mono">{clipboardCount}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -4687,10 +5642,10 @@ export function MapGridCanvas({
             <div className="flex items-center justify-between gap-3 border-b border-white/8 pb-2 shrink-0">
               <div className="flex items-center gap-2">
                 <span className="font-display text-sm font-semibold text-[#E4E6F0]">
-                  Selección múltiple
+                  Multi-selection
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-[#244075] text-[#D6E3FF] text-[11px] font-mono font-semibold">
-                  {selectedPlacementIds.length} objetos
+                  {selectedPlacementIds.length} objects
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -4699,7 +5654,7 @@ export function MapGridCanvas({
                   onClick={() => setSelectedPlacementIds([])}
                   className="m3-motion m3-press h-7 px-3 rounded-full text-xs font-medium text-[#9CA4BA] hover:text-white hover:bg-white/10 cursor-pointer"
                 >
-                  Deseleccionar (Esc)
+                  Deselect (Esc)
                 </button>
               </div>
             </div>
@@ -4711,7 +5666,7 @@ export function MapGridCanvas({
                 className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#2F374B] hover:bg-[#384259] text-xs font-semibold text-[#DAE2F9] hover:text-white cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5 text-[#A8C7FA]" />
-                <span>Duplicar grupo (Ctrl+D)</span>
+                <span>Duplicate group (Ctrl+D)</span>
               </button>
               <button
                 type="button"
@@ -4719,7 +5674,15 @@ export function MapGridCanvas({
                 className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#2F374B] hover:bg-[#384259] text-xs font-semibold text-[#DAE2F9] hover:text-white cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5 text-[#C4C9DB]" />
-                <span>Copiar grupo (Ctrl+C)</span>
+                <span>Copy group (Ctrl+C)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCutSelectedPlacements}
+                className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#2F374B] hover:bg-[#384259] text-xs font-semibold text-[#DAE2F9] hover:text-white cursor-pointer"
+              >
+                <Scissors className="w-3.5 h-3.5 text-[#C4C9DB]" />
+                <span>Cut group (Ctrl+X)</span>
               </button>
               <button
                 type="button"
@@ -4727,11 +5690,11 @@ export function MapGridCanvas({
                 className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#2F374B] hover:bg-[#384259] text-xs font-semibold text-[#DAE2F9] hover:text-white cursor-pointer"
               >
                 <Magnet className="w-3.5 h-3.5 text-[#A8C7FA]" />
-                <span>Alinear a cuadrícula</span>
+                <span>Snap to grid</span>
               </button>
               {map.layers.length > 1 && (
                 <div className="flex items-center gap-1.5 bg-[#1F2330] rounded-full px-2.5 py-1 text-xs">
-                  <span className="text-[#9CA4BA]">Mover a capa:</span>
+                  <span className="text-[#9CA4BA]">Move to layer:</span>
                   <select
                     value={activeLayerId}
                     onChange={(e) => handleMoveSelectedToLayer(e.target.value)}
@@ -4751,7 +5714,7 @@ export function MapGridCanvas({
                 className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#5C1E24]/80 hover:bg-[#70262D] text-xs font-semibold text-[#FFDAD6] cursor-pointer sm:ml-auto"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Eliminar selección</span>
+                <span>Delete selection</span>
               </button>
             </div>
           </div>
@@ -5173,20 +6136,20 @@ export function MapGridCanvas({
 
       <UnsavedChangesModal
         isOpen={pendingExitAction !== null}
-        targetLabel={`el mapa "${map.name}"`}
+        targetLabel={`map "${map.name}"`}
         saveLabel={
           pendingExitAction === 'run'
-            ? 'Guardar y ejecutar'
+            ? 'Save & run'
             : pendingExitAction === 'ui'
-            ? 'Guardar e ir a UI'
-            : 'Guardar y salir'
+            ? 'Save & open UI'
+            : 'Save & exit'
         }
         discardLabel={
           pendingExitAction === 'run'
-            ? 'Ejecutar sin guardar'
+            ? 'Run without saving'
             : pendingExitAction === 'ui'
-            ? 'Ir a UI sin guardar'
-            : 'Salir sin guardar'
+            ? 'Go to UI without saving'
+            : 'Exit without saving'
         }
         onSaveAndExit={() => {
           const action = pendingExitAction;

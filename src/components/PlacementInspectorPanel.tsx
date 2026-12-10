@@ -1601,7 +1601,7 @@ export function PlacementInspectorPanel({
 
             {characterConfig.controlMode === 'none' ? (
               <p className="text-[11px] text-[#9CA4BA] leading-relaxed">
-                Estático por defecto. Cambia a Player o Pattern para moverlo como personaje, o muévelo con Scripts / Física.
+                Static by default. Switch to Player or Pattern to move as a character, or move it with Scripts / Physics.
               </p>
             ) : (
               <>
@@ -1805,7 +1805,7 @@ export function PlacementInspectorPanel({
             }
             className="m3-motion m3-press h-6 px-2.5 bg-[#262B3A] hover:bg-[#303749] text-[#D6E3FF] rounded-full text-[10px] font-semibold cursor-pointer whitespace-nowrap"
           >
-            {animClips.length > 0 ? 'Edit Clips' : '+ Añadir'}
+            {animClips.length > 0 ? 'Edit Clips' : '+ Add'}
           </button>
         </div>
 
@@ -1813,7 +1813,7 @@ export function PlacementInspectorPanel({
           <div className="px-3.5 pb-3.5 pt-2 border-t border-white/6 space-y-2">
             {animClips.length === 0 ? (
               <p className="text-[11px] text-[#9CA4BA]">
-                Sin animaciones todavía. Crea clips con nombre y contrólalos desde Scripts.
+                No animations yet. Create named clips and control them from Scripts.
               </p>
             ) : (
               <div className="grid grid-cols-2 gap-1.5">
@@ -2260,10 +2260,10 @@ export function PlacementInspectorPanel({
                   <select
                     value={resolvedTeam}
                     onChange={(e) => onChangeTeam(e.target.value)}
-                    aria-label="Equipo del objeto"
+                    aria-label="Object team"
                     className="flex-1 min-w-0 h-8 px-2.5 bg-[#11131A] border border-white/10 rounded-full text-xs text-[#E4E6F0] focus:outline-none focus:border-[#A8C7FA]"
                   >
-                    <option value="">Sin equipo</option>
+                    <option value="">No team</option>
                     {teams.map((tm) => (
                       <option key={tm.id} value={tm.id}>
                         {tm.name}
@@ -2279,8 +2279,8 @@ export function PlacementInspectorPanel({
                         );
                         setShowQuickTeamForm((v) => !v);
                       }}
-                      title="Crear equipo nuevo"
-                      aria-label="Crear equipo nuevo"
+                      title="Create new team"
+                      aria-label="Create new team"
                       className="w-8 h-8 flex items-center justify-center rounded-full bg-[#262B3A] hover:bg-[#303749] text-[#A8C7FA] shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -2295,7 +2295,7 @@ export function PlacementInspectorPanel({
                     type="color"
                     value={quickTeamColor}
                     onChange={(e) => setQuickTeamColor(e.target.value.toUpperCase())}
-                    aria-label="Color de equipo"
+                    aria-label="Team color"
                     className="w-6 h-6 bg-transparent border border-white/15 rounded-lg cursor-pointer shrink-0"
                   />
                   <input
@@ -2314,14 +2314,14 @@ export function PlacementInspectorPanel({
                         setShowQuickTeamForm(false);
                       }
                     }}
-                    placeholder="Nuevo equipo..."
+                    placeholder="New team..."
                     maxLength={28}
                     className="flex-1 min-w-0 h-7 px-2.5 bg-[#171A23] border border-white/10 rounded-full text-[11px] text-white focus:outline-none focus:border-[#A8C7FA]"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      const trimmed = quickTeamName.trim() || `Equipo ${teams.length + 1}`;
+                      const trimmed = quickTeamName.trim() || `Team ${teams.length + 1}`;
                       const created = createGameTeam(trimmed, quickTeamColor);
                       onCreateTeam(created);
                       onChangeTeam(created.id);
@@ -2330,7 +2330,7 @@ export function PlacementInspectorPanel({
                     }}
                     className="h-7 px-2.5 rounded-full bg-[#A8C7FA] text-[#062E6F] text-[10px] font-semibold cursor-pointer shrink-0"
                   >
-                    Crear
+                    Create
                   </button>
                 </div>
               )}
@@ -2532,9 +2532,9 @@ export function PlacementInspectorPanel({
             <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           )}
           <Sliders className="w-3.5 h-3.5 text-[#86EFAC] shrink-0" aria-hidden="true" />
-          <span>Atributos locales ({localAttributes.length})</span>
+          <span>Local Attributes ({localAttributes.length})</span>
         </span>
-        <span className="text-[10px] text-[#9CA4BA] font-normal">Por instancia</span>
+        <span className="text-[10px] text-[#9CA4BA] font-normal">Per instance</span>
       </button>
 
       {openSections.localAttributes && (
@@ -2550,18 +2550,18 @@ export function PlacementInspectorPanel({
                   handleAddLocalAttr();
                 }
               }}
-              placeholder="Ej. vida, energía..."
+              placeholder="e.g. health, energy..."
               maxLength={28}
               className="flex-1 min-w-0 h-8 px-2.5 bg-[#11131A] border border-white/10 rounded-xl text-xs text-white placeholder:text-[#7E869B] focus:outline-none focus:border-[#86EFAC]"
             />
             <select
               value={newAttrType}
               onChange={(e) => setNewAttrType(e.target.value as ObjectLocalAttribute['type'])}
-              aria-label="Tipo de atributo local"
+              aria-label="Local attribute type"
               className="h-8 px-2 bg-[#11131A] border border-white/10 rounded-xl text-[11px] text-[#DAE2F9] focus:outline-none"
             >
               <option value="number">Num</option>
-              <option value="text">Texto</option>
+              <option value="text">Text</option>
               <option value="boolean">Bool</option>
             </select>
             <button
@@ -2570,13 +2570,13 @@ export function PlacementInspectorPanel({
               className="m3-motion m3-press h-8 px-2.5 rounded-full bg-[#1E4B35] hover:bg-[#255E42] text-[#B8F3CD] text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
             >
               <Plus className="w-3 h-3" />
-              <span>Crear</span>
+              <span>Create</span>
             </button>
           </div>
 
           {localAttributes.length === 0 ? (
             <p className="text-[11px] text-[#9CA4BA]">
-              Crea variables locales propias del objeto (ej. vida = 100). Cada copia en el mapa tiene su propio valor independiente.
+              Create local variables owned by this object (e.g. health = 100). Each copy on the map has its own independent value.
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -2597,7 +2597,7 @@ export function PlacementInspectorPanel({
                     }
                     onBlur={() => onChangeLocalAttributes(normalizeLocalAttributes(localAttributes))}
                     maxLength={28}
-                    aria-label="Nombre del atributo"
+                    aria-label="Attribute name"
                     className="flex-1 min-w-0 h-7 px-2 bg-[#171A23] rounded-lg text-[11px] font-mono text-white focus:outline-none focus:ring-1 focus:ring-[#86EFAC]"
                   />
                   {attr.type === 'boolean' ? (
@@ -2640,7 +2640,7 @@ export function PlacementInspectorPanel({
                           )
                         )
                       }
-                      aria-label={`Valor inicial de ${attr.name}`}
+                      aria-label={`Initial value of ${attr.name}`}
                       className="w-20 h-7 px-2 bg-[#171A23] rounded-lg text-[11px] font-mono text-center text-[#86EFAC] focus:outline-none focus:ring-1 focus:ring-[#86EFAC]"
                     />
                   )}
@@ -2651,7 +2651,7 @@ export function PlacementInspectorPanel({
                         localAttributes.filter((a) => a.id !== attr.id)
                       )
                     }
-                    aria-label={`Eliminar atributo ${attr.name}`}
+                    aria-label={`Delete attribute ${attr.name}`}
                     className="w-6 h-6 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-[#FFDAD6] hover:bg-[#5C1E24] cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -2698,7 +2698,7 @@ export function PlacementInspectorPanel({
         <div className="px-3.5 pb-3.5 pt-2 border-t border-white/6 space-y-2">
           {components.length === 0 ? (
             <p className="text-[11px] text-[#9CA4BA]">
-              Agrega componentes físicos, visuales o de interacción (Touch, Interact, Outline, Partículas).
+              Add physics, visual, or interaction components (Touch, Interact, Outline, Particles).
             </p>
           ) : (
             components.map((cmp) => {

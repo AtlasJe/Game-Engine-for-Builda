@@ -69,12 +69,12 @@ export function AddComponentModal({
       <div className="w-full max-w-lg bg-[#171A23] ring-1 ring-white/10 rounded-[28px] overflow-hidden shadow-2xl flex flex-col max-h-[84vh]">
         <div className="relative flex items-center justify-center px-5 py-4 border-b border-white/8 shrink-0">
           <h2 id="add-component-title" className="font-display text-sm font-semibold text-white">
-            Agregar componente
+            Add component
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar selector de componentes"
+            aria-label="Close component selector"
             className="m3-motion m3-press absolute right-3.5 w-8 h-8 flex items-center justify-center rounded-full text-[#9CA4BA] hover:text-white hover:bg-[#262B3A] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -127,7 +127,7 @@ export function AddComponentModal({
                   </div>
                   {alreadyAdded ? (
                     <span className="text-[10px] font-medium text-[#86EFAC] shrink-0">
-                      Agregado
+                      Added
                     </span>
                   ) : (
                     <Plus className="w-4 h-4 text-[#A8C7FA] shrink-0" />

@@ -1212,7 +1212,7 @@ function executeCommandBlock(
       break;
     }
     case 'watch-value': {
-      const label = getArgStr(block, 'label', 'Valor', fiber, ctx).trim() || 'Valor';
+      const label = getArgStr(block, 'label', 'Value', fiber, ctx).trim() || 'Value';
       const rawVal = block.args?.value
         ? evaluateScriptExpr(block.args.value, fiber, ctx)
         : '';

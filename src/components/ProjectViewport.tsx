@@ -348,7 +348,7 @@ export function ProjectViewport({
             };
             void createProjectBackup(nextProj, universalAssets, {
               kind: 'auto',
-              label: `Guardado de mapa (${openedMap.name})`,
+              label: `Map saved (${openedMap.name})`,
               throttleMs: 90_000,
             });
           }}
@@ -374,7 +374,7 @@ export function ProjectViewport({
               universalAssets,
               {
                 kind: 'auto',
-                label: 'Guardado de variables',
+                label: 'Variables saved',
                 throttleMs: 90_000,
               }
             );
@@ -400,7 +400,7 @@ export function ProjectViewport({
               universalAssets,
               {
                 kind: 'auto',
-                label: 'Guardado de interfaz (UI)',
+                label: 'UI layout saved',
                 throttleMs: 90_000,
               }
             );
@@ -705,11 +705,11 @@ export function ProjectViewport({
         <button
           type="button"
           onClick={() => setIsFeedbackOpen(true)}
-          title="Enviar errores, sugerencias o qué falta a atlas.yt.je@gmail.com"
+          title="Send bugs, suggestions, or missing features to atlas.yt.je@gmail.com"
           className="m3-motion m3-press inline-flex items-center gap-2 h-10 px-4 rounded-2xl bg-[#1E222E]/92 backdrop-blur-md hover:bg-[#262B3A] ring-1 ring-white/10 text-[#DAE2F9] hover:text-white text-xs font-medium shadow-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8C7FA]"
         >
           <Mail className="w-3.5 h-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
-          <span>Sugerencias</span>
+          <span>Feedback</span>
         </button>
       </div>
 
@@ -783,7 +783,7 @@ export function ProjectViewport({
 
       <FeedbackModal
         isOpen={isFeedbackOpen}
-        contextLabel={`Proyecto: ${project.name}`}
+        contextLabel={`Project: ${project.name}`}
         onClose={() => setIsFeedbackOpen(false)}
       />
     </div>

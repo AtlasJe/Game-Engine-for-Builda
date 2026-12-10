@@ -192,7 +192,7 @@ export function AnimationEditorModal({
   const handleCreateClip = (rawName?: string) => {
     const currentClips = getAnimationClipsList(animations);
     const trimmed = (rawName ?? newClipName).trim();
-    const fallbackName = `Animación ${currentClips.length + 1}`;
+    const fallbackName = `Animation ${currentClips.length + 1}`;
     const baseName = trimmed || fallbackName;
     let uniqueName = baseName;
     let suffix = 2;
@@ -539,7 +539,7 @@ export function AnimationEditorModal({
                         setNewClipName('');
                       }
                     }}
-                    placeholder="Nombre (ej. correr)..."
+                    placeholder="Name (e.g. run)..."
                     autoFocus
                     maxLength={32}
                     className="h-7 w-36 px-2.5 bg-[#1E222E] border border-[#A8C7FA] rounded-full text-xs text-white focus:outline-none"
@@ -559,7 +559,7 @@ export function AnimationEditorModal({
                   className="m3-motion inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-xs font-medium text-[#A8C7FA] hover:bg-[#244075]/45 cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Nueva animación</span>
+                  <span>New animation</span>
                 </button>
               )}
             </div>
@@ -595,7 +595,7 @@ export function AnimationEditorModal({
               className="m3-motion m3-press inline-flex items-center gap-1.5 h-8 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{hasUnsavedChanges ? 'Guardar animaciones*' : 'Guardar animaciones'}</span>
+              <span>{hasUnsavedChanges ? 'Save animations*' : 'Save animations'}</span>
             </button>
           </div>
         </header>
@@ -605,10 +605,10 @@ export function AnimationEditorModal({
             <Film className="w-10 h-10 text-[#7D859C]" aria-hidden="true" />
             <div className="space-y-1 max-w-md">
               <h3 className="font-display text-base font-semibold text-white">
-                Sin animaciones todavía
+                No animations yet
               </h3>
               <p className="text-xs text-[#9CA4BA] leading-relaxed">
-                No hay animaciones por defecto. Añade clips con nombre (por ejemplo: caminar, saltar, atacar) y reprodúcelos desde tus bloques de Script.
+                There are no default animations. Add named clips (e.g. walk, jump, attack) and play them from your Script blocks.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -622,7 +622,7 @@ export function AnimationEditorModal({
                     handleCreateClip();
                   }
                 }}
-                placeholder="Nombre de la animación..."
+                placeholder="Animation name..."
                 maxLength={32}
                 className="h-9 w-56 px-3.5 bg-[#171A23] border border-white/15 rounded-full text-xs text-white placeholder:text-[#7E869B] focus:outline-none focus:border-[#A8C7FA]"
               />
@@ -632,7 +632,7 @@ export function AnimationEditorModal({
                 className="m3-motion m3-press inline-flex items-center gap-1.5 h-9 px-4 bg-[#A8C7FA] hover:bg-[#C2D8FC] text-[#062E6F] text-xs font-semibold rounded-full cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Añadir animación</span>
+                <span>Add animation</span>
               </button>
             </div>
           </div>
@@ -696,10 +696,10 @@ export function AnimationEditorModal({
                     <div className="relative z-10 text-center px-4 space-y-2">
                       <Film className="w-7 h-7 text-[#7D859C] mx-auto" aria-hidden="true" />
                       <div className="font-display text-xs font-medium text-[#DAE2F9]">
-                        Sin fotogramas en {activeClip.name}
+                        No frames in {activeClip.name}
                       </div>
                       <p className="text-[11px] text-[#9CA4BA]">
-                        Dibuja o importa fotogramas abajo para este clip.
+                        Draw or import frames below for this clip.
                       </p>
                     </div>
                   )}
@@ -914,14 +914,14 @@ export function AnimationEditorModal({
               <div className="pb-3 border-b border-white/8 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-display text-xs font-semibold text-white">
-                    Clip seleccionado
+                    Selected clip
                   </span>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleDuplicateClip(activeClip)}
-                      title="Duplicar animación"
-                      aria-label="Duplicar animación"
+                      title="Duplicate animation"
+                      aria-label="Duplicate animation"
                       className="w-7 h-7 flex items-center justify-center rounded-full bg-[#262B3A] hover:bg-[#303749] text-[#DAE2F9] cursor-pointer"
                     >
                       <Copy className="w-3 h-3" />
@@ -929,8 +929,8 @@ export function AnimationEditorModal({
                     <button
                       type="button"
                       onClick={() => handleDeleteClip(activeClip.id)}
-                      title="Eliminar animación"
-                      aria-label="Eliminar animación"
+                      title="Delete animation"
+                      aria-label="Delete animation"
                       className="w-7 h-7 flex items-center justify-center rounded-full bg-[#5C1E24]/70 hover:bg-[#70262D] text-[#FFDAD6] cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -946,15 +946,15 @@ export function AnimationEditorModal({
                   onBlur={() =>
                     updateActiveClip((clip) => ({
                       ...clip,
-                      name: clip.name.trim() || 'Animación',
+                      name: clip.name.trim() || 'Animation',
                     }))
                   }
                   maxLength={32}
-                  aria-label="Nombre de la animación"
+                  aria-label="Animation name"
                   className="w-full h-8 px-3 bg-[#11131A] border border-white/10 rounded-xl text-xs font-semibold text-white focus:outline-none focus:border-[#A8C7FA]"
                 />
                 <div className="text-[11px] text-[#9CA4BA]">
-                  Usa este nombre en tus bloques <span className="text-[#D6E3FF]">reproducir animación</span>.
+                  Use this name in your <span className="text-[#D6E3FF]">play animation</span> blocks.
                 </div>
               </div>
 
@@ -1157,9 +1157,9 @@ export function AnimationEditorModal({
 
       <UnsavedChangesModal
         isOpen={showUnsavedPrompt}
-        targetLabel={`las animaciones de "${objectName}"`}
-        saveLabel="Guardar y salir"
-        discardLabel="Salir sin guardar"
+        targetLabel={`animations for "${objectName}"`}
+        saveLabel="Save & exit"
+        discardLabel="Exit without saving"
         onSaveAndExit={() => {
           setShowUnsavedPrompt(false);
           onApply(normalizeObjectAnimations(animations, objectType));
