@@ -56,6 +56,8 @@ export interface RuntimeEntity {
   height: number;
   vx: number;
   vy: number;
+  scriptVxImpulse: number;
+  scriptVyImpulse: number;
   facingX: 1 | -1;
   grounded: boolean;
   isMoving: boolean;
@@ -166,6 +168,7 @@ export interface DebugSnapshotData {
 
 export interface RuntimeWorldState {
   mapId: string;
+  defaultLayerId?: string;
   backgroundColor: string;
   cameraZoom: number;
   cameraFocusX?: number;
@@ -288,6 +291,8 @@ export function createRuntimeEntityFromPlacement(
     height: h,
     vx: 0,
     vy: 0,
+    scriptVxImpulse: 0,
+    scriptVyImpulse: 0,
     facingX: 1,
     grounded: false,
     isMoving: false,
@@ -370,6 +375,8 @@ export function createRuntimeEntityFromGlobal(
     height: h,
     vx: 0,
     vy: 0,
+    scriptVxImpulse: 0,
+    scriptVyImpulse: 0,
     facingX: 1,
     grounded: false,
     isMoving: false,
@@ -438,6 +445,54 @@ export function entitiesOverlap(a: RuntimeEntity, b: RuntimeEntity): boolean {
     a.y < b.y + b.height &&
     a.y + a.height > b.y
   );
+}
+
+export function entitiesOverlapWithMargin(
+  a: RuntimeEntity,
+  b: RuntimeEntity,
+  margin = 1.5
+): boolean {
+  return (
+    a.x < b.x + b.width + margin &&
+    a.x + a.width + margin > b.x &&
+    a.y < b.y + b.height + margin &&
+    a.y + a.height + margin > b.y
+  );
+}
+
+export function isKeyCodeMatch(actualCode: string, expectedKey: string): boolean {
+  const actual = actualCode.trim().toLowerCase();
+  const expected = expectedKey.trim().toLowerCase();
+  if (!actual || !expected) return false;
+  if (actual === expected || actual === `key${expected}` || actual === `digit${expected}`) {
+    return true;
+  }
+  if (
+    (expected === 'shift' || expected === 'shiftleft' || expected === 'shiftright') &&
+    (actual === 'shiftleft' || actual === 'shiftright')
+  ) {
+    return true;
+  }
+  if (
+    (expected === 'enter' || expected === 'numpadenter') &&
+    (actual === 'enter' || actual === 'numpadenter')
+  ) {
+    return true;
+  }
+  if ((expected === ' ' || expected === 'spacebar') && actual === 'space') {
+    return true;
+  }
+  return false;
+}
+
+export function hasPressedKeyMatch(pressedKeys: Set<string>, expectedKey: string): boolean {
+  const key = expectedKey.trim();
+  if (!key) return false;
+  if (pressedKeys.has(key)) return true;
+  for (const k of pressedKeys) {
+    if (isKeyCodeMatch(k, key)) return true;
+  }
+  return false;
 }
 
 export function entityMatchesTarget(
@@ -523,11 +578,35 @@ function readLocalAttrValue(
   return 0;
 }
 
+function findUiElementAcrossLayouts(
+  ctx: ScriptRuntimeContext,
+  idOrName: string
+) {
+  const target = idOrName.trim();
+  if (!target) return undefined;
+  const lower = target.toLowerCase();
+  const activeLayout =
+    ctx.uiLayouts.find((l) => l.id === ctx.world.activeUiLayoutId) ?? ctx.uiLayouts[0];
+  const inActive = activeLayout?.elements.find(
+    (item) => item.id === target || item.name.trim().toLowerCase() === lower
+  );
+  if (inActive) return inActive;
+  for (const layout of ctx.uiLayouts) {
+    const found = layout.elements.find(
+      (item) => item.id === target || item.name.trim().toLowerCase() === lower
+    );
+    if (found) return found;
+  }
+  return undefined;
+}
+
 function resolveAttrValue(
   scope: ScriptTargetScope,
   attr: string,
   self: RuntimeEntity | undefined,
-  ctx: ScriptRuntimeContext
+  ctx: ScriptRuntimeContext,
+  ownerContext?: 'object' | 'map' | 'ui',
+  ownerId?: string
 ): RuntimeValue {
   if (scope === 'map' || scope === 'system') {
     switch (attr) {
@@ -545,6 +624,35 @@ function resolveAttrValue(
         return ctx.world.gravityScale;
       case 'backgroundColor':
         return ctx.world.backgroundColor;
+      default:
+        return 0;
+    }
+  }
+
+  if (scope === 'self' && ownerContext === 'ui' && ownerId) {
+    const uiEl = findUiElementAcrossLayouts(ctx, ownerId);
+    const ov = ctx.world.uiElementOverrides[ownerId];
+    switch (attr) {
+      case 'x':
+        return Math.round(ov?.x ?? uiEl?.x ?? 0);
+      case 'y':
+        return Math.round(ov?.y ?? uiEl?.y ?? 0);
+      case 'width':
+        return Math.round(ov?.width ?? uiEl?.width ?? 0);
+      case 'height':
+        return Math.round(ov?.height ?? uiEl?.height ?? 0);
+      case 'opacity':
+        return ov?.opacity !== undefined
+          ? ov.opacity
+          : Math.round((uiEl?.opacity ?? 1) * 100);
+      case 'color':
+        return ov?.color ?? uiEl?.backgroundColor ?? '#FFFFFF';
+      case 'enabled':
+        return ov?.enabled !== undefined
+          ? ov.enabled
+          : ov?.visible !== undefined
+          ? ov.visible
+          : true;
       default:
         return 0;
     }
@@ -592,7 +700,9 @@ function writeAttrValue(
   value: RuntimeValue,
   isAdd: boolean,
   self: RuntimeEntity | undefined,
-  ctx: ScriptRuntimeContext
+  ctx: ScriptRuntimeContext,
+  ownerContext?: 'object' | 'map' | 'ui',
+  ownerId?: string
 ): void {
   if (scope === 'map' || scope === 'system') {
     const num = toNumber(value);
@@ -613,6 +723,33 @@ function writeAttrValue(
     return;
   }
 
+  if (scope === 'self' && ownerContext === 'ui' && ownerId) {
+    const uiEl = findUiElementAcrossLayouts(ctx, ownerId);
+    const prev = ctx.world.uiElementOverrides[ownerId] ?? {};
+    const next: UiElementRuntimeOverride = { ...prev };
+    const num = toNumber(value);
+    if (attr === 'x') {
+      next.x = isAdd ? (prev.x ?? uiEl?.x ?? 0) + num : num;
+    } else if (attr === 'y') {
+      next.y = isAdd ? (prev.y ?? uiEl?.y ?? 0) + num : num;
+    } else if (attr === 'width') {
+      next.width = Math.max(8, isAdd ? (prev.width ?? uiEl?.width ?? 40) + num : num);
+    } else if (attr === 'height') {
+      next.height = Math.max(8, isAdd ? (prev.height ?? uiEl?.height ?? 40) + num : num);
+    } else if (attr === 'opacity') {
+      const baseOp = prev.opacity ?? Math.round((uiEl?.opacity ?? 1) * 100);
+      next.opacity = Math.max(0, Math.min(100, isAdd ? baseOp + num : num));
+    } else if (attr === 'color') {
+      next.color = String(value);
+    } else if (attr === 'enabled') {
+      const flag = toBoolean(value);
+      next.enabled = flag;
+      next.visible = flag;
+    }
+    ctx.world.uiElementOverrides[ownerId] = next;
+    return;
+  }
+
   const target = scope === 'player' ? findPlayerEntity(ctx.world) : self;
   if (!target) return;
   const num = toNumber(value);
@@ -624,12 +761,18 @@ function writeAttrValue(
     case 'y':
       target.y = isAdd ? target.y + num : num;
       break;
-    case 'vx':
-      target.vx = isAdd ? target.vx + num : num;
+    case 'vx': {
+      const nextVx = isAdd ? target.vx + num : num;
+      target.vx = nextVx;
+      target.scriptVxImpulse = nextVx;
       break;
-    case 'vy':
-      target.vy = isAdd ? target.vy + num : num;
+    }
+    case 'vy': {
+      const nextVy = isAdd ? target.vy + num : num;
+      target.vy = nextVy;
+      target.scriptVyImpulse = nextVy;
       break;
+    }
     case 'facingX':
       target.facingX = num >= 0 ? 1 : -1;
       break;
@@ -694,7 +837,7 @@ export function stepWorldTweens(dt: number, ctx: ScriptRuntimeContext): void {
       tw.ownerContext === 'object'
         ? ctx.world.entities.find((e) => e.id === tw.ownerId && !e.destroyed)
         : undefined;
-    writeAttrValue(tw.scope, tw.attr, val, false, self, ctx);
+    writeAttrValue(tw.scope, tw.attr, val, false, self, ctx, tw.ownerContext, tw.ownerId);
     if (progress < 1) {
       remaining.push(tw);
     }
@@ -739,7 +882,14 @@ export function evaluateScriptExpr(
       return v.value;
     }
     case 'attr':
-      return resolveAttrValue(expr.scope, expr.attr, self, ctx);
+      return resolveAttrValue(
+        expr.scope,
+        expr.attr,
+        self,
+        ctx,
+        fiber.ownerContext,
+        fiber.ownerId
+      );
     case 'table-cell': {
       const table = ctx.world.variableTables.find(
         (t) =>
@@ -865,28 +1015,24 @@ export function evaluateScriptExpr(
         String(evaluateScriptExpr(expr.left, fiber, ctx)) +
         String(evaluateScriptExpr(expr.right, fiber, ctx))
       );
-    case 'key-down': {
-      const key = expr.key.trim();
-      if (!key) return false;
-      if (ctx.pressedKeys.has(key)) return true;
-      const lower = key.toLowerCase();
-      for (const k of ctx.pressedKeys) {
-        if (k.toLowerCase() === lower || k.toLowerCase() === `key${lower}`) return true;
-      }
-      return false;
-    }
+    case 'key-down':
+      return hasPressedKeyMatch(ctx.pressedKeys, expr.key);
     case 'touching': {
       const subject = resolveTargetEntity(expr.scope ?? 'self', self, ctx);
       if (!subject || subject.destroyed) return false;
       return findMatchingTargets(subject, expr.target, ctx).some(
-        (t) => entitiesOverlap(subject, t) || subject.prevCollidingIds.has(t.id)
+        (t) =>
+          entitiesOverlapWithMargin(subject, t, 1.5) ||
+          subject.prevCollidingIds.has(t.id)
       );
     }
     case 'touching-team': {
       const subject = resolveTargetEntity(expr.scope ?? 'self', self, ctx);
       if (!subject || subject.destroyed) return false;
       return findMatchingTargets(subject, expr.teamId, ctx).some(
-        (t) => entitiesOverlap(subject, t) || subject.prevCollidingIds.has(t.id)
+        (t) =>
+          entitiesOverlapWithMargin(subject, t, 1.5) ||
+          subject.prevCollidingIds.has(t.id)
       );
     }
     case 'has-component': {
@@ -1008,15 +1154,7 @@ function resolveAudioOwnerId(
 function executeCommandBlock(
   block: ScriptBlock,
   fiber: ScriptFiber,
-  ctx: ScriptRuntimeContext,
-  enqueueTrigger: (
-    ownerContext: 'object' | 'map' | 'ui',
-    ownerId: string,
-    trigger: ScriptTriggerType,
-    param?: string,
-    allowDuplicatePerKey?: boolean,
-    collidedEntityId?: string
-  ) => void
+  ctx: ScriptRuntimeContext
 ): void {
   const cmd = block.command;
   if (!cmd) return;
@@ -1045,6 +1183,7 @@ function executeCommandBlock(
         getArgNum(block, 'force', scopedEntity.characterConfig?.jumpForce ?? 320, fiber, ctx)
       );
       scopedEntity.vy = -force;
+      scopedEntity.scriptVyImpulse = -force;
       scopedEntity.grounded = false;
       break;
     }
@@ -1068,18 +1207,12 @@ function executeCommandBlock(
       if (!targetName) {
         ctx.world.uiOverlayVisible = cmd === 'show-ui';
       } else {
-        const activeLayout =
-          ctx.uiLayouts.find((l) => l.id === ctx.world.activeUiLayoutId) ??
-          ctx.uiLayouts[0];
-        const el = activeLayout?.elements.find(
-          (item) =>
-            item.name.trim().toLowerCase() === targetName.toLowerCase() ||
-            item.id === targetName
-        );
+        const el = findUiElementAcrossLayouts(ctx, targetName);
         if (el) {
           ctx.world.uiElementOverrides[el.id] = {
             ...ctx.world.uiElementOverrides[el.id],
             visible: cmd === 'show-ui',
+            ...(cmd === 'show-ui' ? { enabled: true } : {}),
           };
         }
       }
@@ -1088,14 +1221,7 @@ function executeCommandBlock(
     case 'set-ui-text': {
       const targetName = getArgStr(block, 'elementName', '', fiber, ctx).trim();
       const textVal = getArgStr(block, 'text', '', fiber, ctx);
-      const activeLayout =
-        ctx.uiLayouts.find((l) => l.id === ctx.world.activeUiLayoutId) ??
-        ctx.uiLayouts[0];
-      const el = activeLayout?.elements.find(
-        (item) =>
-          item.name.trim().toLowerCase() === targetName.toLowerCase() ||
-          item.id === targetName
-      );
+      const el = findUiElementAcrossLayouts(ctx, targetName);
       if (el) {
         ctx.world.uiDynamicText[el.id] = textVal;
         ctx.world.uiElementOverrides[el.id] = {
@@ -1109,7 +1235,6 @@ function executeCommandBlock(
       if (scopedEntity && !scopedEntity.destroyed) {
         scopedEntity.destroyed = true;
         ctx.world.pendingDestroyQueue.push(scopedEntity);
-        enqueueTrigger('object', scopedEntity.id, 'on-object-destroy');
       }
       break;
     }
@@ -1121,7 +1246,6 @@ function executeCommandBlock(
         if (other) {
           other.destroyed = true;
           ctx.world.pendingDestroyQueue.push(other);
-          enqueueTrigger('object', other.id, 'on-object-destroy');
         }
       }
       break;
@@ -1136,16 +1260,37 @@ function executeCommandBlock(
       if (!asset) return;
       const sx = getArgNum(block, 'x', self ? self.x : 100, fiber, ctx);
       const sy = getArgNum(block, 'y', self ? self.y : 100, fiber, ctx);
+      const spawnLayerId = self?.layerId ?? ctx.world.defaultLayerId ?? 'default';
+      const spawnLayerOpacity = self?.layerOpacity ?? 1;
       const spawned = createRuntimeEntityFromGlobal(
         asset,
-        self?.layerId ?? 'default',
-        self?.layerOpacity ?? 1,
+        spawnLayerId,
+        spawnLayerOpacity,
         sx,
         sy,
         ctx.imagesById,
         ctx.universalAssets
       );
       ctx.world.pendingSpawnQueue.push(spawned);
+      for (const childRef of spawned.childObjects) {
+        const childAsset = ctx.objectsById.get(childRef.objectId);
+        if (!childAsset) continue;
+        const childEntity = createRuntimeEntityFromGlobal(
+          childAsset,
+          spawnLayerId,
+          spawnLayerOpacity,
+          spawned.x + childRef.offsetX,
+          spawned.y + childRef.offsetY,
+          ctx.imagesById,
+          ctx.universalAssets,
+          {
+            parentId: spawned.id,
+            offsetX: childRef.offsetX,
+            offsetY: childRef.offsetY,
+          }
+        );
+        ctx.world.pendingSpawnQueue.push(childEntity);
+      }
       break;
     }
     case 'play-audio': {
@@ -1289,15 +1434,7 @@ function executeCommandBlock(
 export function stepScriptFiber(
   fiber: ScriptFiber,
   dt: number,
-  ctx: ScriptRuntimeContext,
-  enqueueTrigger: (
-    ownerContext: 'object' | 'map' | 'ui',
-    ownerId: string,
-    trigger: ScriptTriggerType,
-    param?: string,
-    allowDuplicatePerKey?: boolean,
-    collidedEntityId?: string
-  ) => void
+  ctx: ScriptRuntimeContext
 ): void {
   if (fiber.done) return;
 
@@ -1504,7 +1641,7 @@ export function stepScriptFiber(
       }
       case 'create-local-var':
       case 'set-local-var': {
-        const key = (block.varName ?? 'mi_variable').trim();
+        const key = (block.varName ?? 'my_variable').trim();
         if (key) {
           fiber.tempVars[key] = evaluateScriptExpr(block.expr, fiber, ctx);
         }
@@ -1533,7 +1670,9 @@ export function stepScriptFiber(
           val,
           block.type === 'add-attribute',
           self,
-          ctx
+          ctx,
+          fiber.ownerContext,
+          fiber.ownerId
         );
         break;
       }
@@ -1541,7 +1680,9 @@ export function stepScriptFiber(
         const scope = block.scope ?? 'self';
         const attr = block.attr ?? 'x';
         const endVal = toNumber(evaluateScriptExpr(block.expr, fiber, ctx));
-        const startVal = toNumber(resolveAttrValue(scope, attr, self, ctx));
+        const startVal = toNumber(
+          resolveAttrValue(scope, attr, self, ctx, fiber.ownerContext, fiber.ownerId)
+        );
         const duration = Math.max(0.05, block.durationSec ?? 0.5);
         ctx.world.tweens.push({
           id: `tw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1624,7 +1765,7 @@ export function stepScriptFiber(
         break;
       }
       case 'run-command': {
-        executeCommandBlock(block, fiber, ctx, enqueueTrigger);
+        executeCommandBlock(block, fiber, ctx);
         break;
       }
     }

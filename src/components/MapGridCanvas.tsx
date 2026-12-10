@@ -126,6 +126,8 @@ interface MapGridCanvasProps {
   variables?: GameVariable[];
   variableTables?: GameVariableTable[];
   teams?: GameTeam[];
+  mapNames?: string[];
+  uiElementNames?: string[];
   onUpdateTeams?: (teams: GameTeam[]) => void;
   onBack: () => void;
   onRunMap: () => void;
@@ -244,6 +246,8 @@ export function MapGridCanvas({
   variables = [],
   variableTables = [],
   teams = [],
+  mapNames = [],
+  uiElementNames = [],
   onUpdateTeams,
   onBack,
   onRunMap,
@@ -920,8 +924,8 @@ export function MapGridCanvas({
         patch.components ?? resolved.components
       );
       const nextChar =
-        nextType === 'character'
-          ? normalizeCharacterConfig(patch.characterConfig ?? resolved.characterConfig)
+        nextType === 'character' || nextType === 'prop'
+          ? normalizeCharacterConfig(patch.characterConfig ?? resolved.characterConfig, nextType)
           : undefined;
       const nextCb = normalizeCollisionBox(
         patch.collisionBox ?? resolved.collisionBox,
@@ -956,8 +960,8 @@ export function MapGridCanvas({
         const gChildObjects = normalizeChildObjects(g.childObjects);
         const gComponents = normalizeComponents(g.components);
         const gChar =
-          gType === 'character'
-            ? normalizeCharacterConfig(g.characterConfig)
+          gType === 'character' || gType === 'prop'
+            ? normalizeCharacterConfig(g.characterConfig, gType)
             : undefined;
         const gCb = normalizeCollisionBox(g.collisionBox, gType);
         const gHb = normalizeHitboxes(g.hitboxes);
@@ -983,7 +987,7 @@ export function MapGridCanvas({
           JSON.stringify(gLocalAttributes) === JSON.stringify(nextLocalAttributes) &&
           JSON.stringify(gAnimations) === JSON.stringify(nextAnimations);
         const sameChar =
-          nextType !== 'character' ||
+          (nextType !== 'character' && nextType !== 'prop') ||
           JSON.stringify(gChar) === JSON.stringify(nextChar);
 
         if (sameBasics && sameChar) {
@@ -5820,6 +5824,8 @@ export function MapGridCanvas({
                 onSaveCustomComponent={onSaveCustomComponent}
                 variables={variables}
                 variableTables={variableTables}
+                mapNames={mapNames}
+                uiElementNames={uiElementNames}
                 allAssets={universalAssets}
                 textureFilter={textureFilter}
                 onSaveAsset={onSaveAsset}
@@ -6115,6 +6121,8 @@ export function MapGridCanvas({
         variables={variables}
         variableTables={variableTables}
         teams={teams}
+        mapNames={mapNames}
+        uiElementNames={uiElementNames}
         onCreateTeam={handleCreateTeam}
         onClose={() =>
           setObjectModalState({
@@ -6161,7 +6169,9 @@ export function MapGridCanvas({
         }}
         onDiscard={() => {
           const action = pendingExitAction;
-          setDraftMap(savedMap);
+          if (action === 'back') {
+            setDraftMap(savedMap);
+          }
           setPendingExitAction(null);
           if (action === 'back') onBack();
           else if (action === 'ui') onOpenUiEditor?.();

@@ -156,6 +156,8 @@ interface PlacementInspectorPanelProps {
   onSaveCustomComponent?: (def: CustomComponentDefinition) => void;
   variables?: GameVariable[];
   variableTables?: GameVariableTable[];
+  mapNames?: string[];
+  uiElementNames?: string[];
 
   allAssets: UniversalAsset[];
   textureFilter?: TextureFilter;
@@ -247,6 +249,8 @@ export function PlacementInspectorPanel({
   onSaveCustomComponent,
   variables = [],
   variableTables = [],
+  mapNames = [],
+  uiElementNames = [],
   allAssets,
   textureFilter = 'nearest',
   onSaveAsset,
@@ -3008,6 +3012,8 @@ export function PlacementInspectorPanel({
           variables={variables}
           variableTables={variableTables}
           universalAssets={allAssets}
+          mapNames={mapNames}
+          uiElementNames={uiElementNames}
           onChangeScripts={onChangeScripts}
           onClose={() =>
             setScriptModalState({

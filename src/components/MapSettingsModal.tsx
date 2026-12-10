@@ -47,6 +47,8 @@ interface MapSettingsModalProps {
   variables?: GameVariable[];
   variableTables?: GameVariableTable[];
   teams?: GameTeam[];
+  mapNames?: string[];
+  uiElementNames?: string[];
   onClose: () => void;
   onSave: (
     mapId: string,
@@ -109,6 +111,8 @@ export function MapSettingsModal({
   variables = [],
   variableTables = [],
   teams = [],
+  mapNames = [],
+  uiElementNames = [],
   onClose,
   onSave,
   onDelete,
@@ -932,6 +936,8 @@ export function MapSettingsModal({
         variableTables={variableTables}
         teams={teams}
         universalAssets={universalAssets}
+        mapNames={mapNames}
+        uiElementNames={uiElementNames}
         onChangeScripts={setScripts}
         onClose={() => setScriptEditorOpen(false)}
       />

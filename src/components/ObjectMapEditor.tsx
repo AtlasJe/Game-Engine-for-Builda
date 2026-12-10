@@ -59,6 +59,8 @@ interface ObjectMapEditorProps {
   variables?: GameVariable[];
   variableTables?: GameVariableTable[];
   teams?: GameTeam[];
+  mapNames?: string[];
+  uiElementNames?: string[];
   onCreateTeam?: (team: GameTeam) => void;
   onClose: () => void;
   onSaveAsset: (asset: UniversalAsset) => Promise<void> | void;
@@ -90,6 +92,8 @@ export function ObjectMapEditor({
   variables = [],
   variableTables = [],
   teams = [],
+  mapNames = [],
+  uiElementNames = [],
   onCreateTeam,
   onClose,
   onSaveAsset,
@@ -890,6 +894,8 @@ export function ObjectMapEditor({
             onSaveCustomComponent={onSaveCustomComponent}
             variables={variables}
             variableTables={variableTables}
+            mapNames={mapNames}
+            uiElementNames={uiElementNames}
             allAssets={allAssets}
             textureFilter={textureFilter}
             onSaveAsset={onSaveAsset}

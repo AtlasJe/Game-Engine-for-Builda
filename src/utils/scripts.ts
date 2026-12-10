@@ -119,11 +119,7 @@ export function filterTriggersForOwner(
     if (!t.contexts.includes(ownerContext)) return false;
     if (ownerContext === 'object') {
       if (options.objectType === 'decoration' && t.id === 'on-collision') return false;
-      if (t.requiredComponent === 'touchable' && !options.hasTouchable) return false;
       if (t.requiredComponent === 'interaction' && !options.hasInteraction) return false;
-    }
-    if (ownerContext === 'ui') {
-      if (t.requiredComponent === 'touchable' && !options.hasTouchable) return false;
     }
     return true;
   });

@@ -29,6 +29,7 @@ import {
   entityMatchesTarget,
   findPlayerEntity,
   getEnabledComponent,
+  isKeyCodeMatch,
   stepScriptFiber,
   stepWorldTweens,
   type DebugSnapshotData,
@@ -101,6 +102,82 @@ interface SolidCollider {
   cx: number;
   cy: number;
   r: number;
+}
+
+function exprUsesKeyCode(expr: unknown, targetCode: string): boolean {
+  if (!expr || typeof expr !== 'object') return false;
+  const e = expr as Record<string, unknown>;
+  if (e.kind === 'key-down' && typeof e.key === 'string') {
+    return isKeyCodeMatch(targetCode, e.key);
+  }
+  return (
+    exprUsesKeyCode(e.left, targetCode) ||
+    exprUsesKeyCode(e.right, targetCode) ||
+    exprUsesKeyCode(e.arg, targetCode) ||
+    exprUsesKeyCode(e.min, targetCode) ||
+    exprUsesKeyCode(e.max, targetCode) ||
+    exprUsesKeyCode(e.row, targetCode)
+  );
+}
+
+function blocksUseKeyCode(blocks: unknown[] | undefined, targetCode: string): boolean {
+  if (!Array.isArray(blocks)) return false;
+  for (const raw of blocks) {
+    if (!raw || typeof raw !== 'object') continue;
+    const b = raw as Record<string, unknown>;
+    if (
+      exprUsesKeyCode(b.expr, targetCode) ||
+      exprUsesKeyCode(b.condition, targetCode) ||
+      exprUsesKeyCode(b.count, targetCode) ||
+      exprUsesKeyCode(b.fromExpr, targetCode) ||
+      exprUsesKeyCode(b.toExpr, targetCode)
+    ) {
+      return true;
+    }
+    if (b.args && typeof b.args === 'object') {
+      for (const v of Object.values(b.args as Record<string, unknown>)) {
+        if (exprUsesKeyCode(v, targetCode)) return true;
+      }
+    }
+    if (
+      blocksUseKeyCode(b.children as unknown[] | undefined, targetCode) ||
+      blocksUseKeyCode(b.elseChildren as unknown[] | undefined, targetCode)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scriptsBindKeyCode(
+  scripts:
+    | {
+        enabled: boolean;
+        events: {
+          detached?: boolean;
+          trigger: string;
+          triggerParam?: string;
+          blocks: unknown[];
+        }[];
+      }[]
+    | undefined,
+  targetCode: string
+): boolean {
+  if (!scripts) return false;
+  for (const scr of scripts) {
+    if (!scr.enabled) continue;
+    for (const ev of scr.events) {
+      if (ev.detached) continue;
+      if (
+        ev.trigger === 'on-key-press' &&
+        isKeyCodeMatch(targetCode, ev.triggerParam || 'Space')
+      ) {
+        return true;
+      }
+      if (blocksUseKeyCode(ev.blocks, targetCode)) return true;
+    }
+  }
+  return false;
 }
 
 function makeCollider(
@@ -543,7 +620,7 @@ export function GameRunModal({
                 if (!matched) continue;
               }
             } else if (trigger === 'on-key-press') {
-              if (actual !== expected && actual !== `key${expected}`) continue;
+              if (!isKeyCodeMatch(param ?? '', stack.triggerParam ?? '')) continue;
             } else if (actual !== expected) {
               continue;
             }
@@ -602,8 +679,12 @@ export function GameRunModal({
         stopTrackedAudio((entry) => entry.scope !== 'system');
       }
 
+      const defaultLayerId =
+        targetMap.layers.find((l) => l.visible)?.id ?? targetMap.layers[0]?.id ?? 'default';
+
       const nextWorld: RuntimeWorldState = {
         mapId: targetMap.id,
+        defaultLayerId,
         backgroundColor: saved
           ? saved.backgroundColor
           : targetMap.backgroundColor || '#0A0B0D',
@@ -656,13 +737,17 @@ export function GameRunModal({
       if (!saved) {
         enqueueScriptsForTrigger('map', targetMap.id, 'on-map-create');
         for (const ent of entities) {
-          enqueueScriptsForTrigger('object', ent.id, 'on-map-create');
-          enqueueScriptsForTrigger('object', ent.id, 'on-object-create');
+          if (!ent.destroyed && ent.enabled) {
+            enqueueScriptsForTrigger('object', ent.id, 'on-map-create');
+            enqueueScriptsForTrigger('object', ent.id, 'on-object-create');
+          }
         }
       }
       enqueueScriptsForTrigger('map', targetMap.id, 'on-player-enter');
       for (const ent of entities) {
-        enqueueScriptsForTrigger('object', ent.id, 'on-player-enter');
+        if (!ent.destroyed && ent.enabled) {
+          enqueueScriptsForTrigger('object', ent.id, 'on-player-enter');
+        }
       }
 
       setFrameSnap({
@@ -706,7 +791,9 @@ export function GameRunModal({
         const leavingMap = project.maps.find((m) => m.id === world.mapId);
         enqueueScriptsForTrigger('map', world.mapId, 'on-player-exit');
         for (const ent of world.entities) {
-          enqueueScriptsForTrigger('object', ent.id, 'on-player-exit');
+          if (!ent.destroyed && ent.enabled) {
+            enqueueScriptsForTrigger('object', ent.id, 'on-player-exit');
+          }
         }
         const ctx: ScriptRuntimeContext = {
           world,
@@ -719,9 +806,7 @@ export function GameRunModal({
         };
         for (const f of fibersRef.current) {
           if (!f.done) {
-            stepScriptFiber(f, 0, ctx, (c, oid, trig) =>
-              enqueueScriptsForTrigger(c, oid, trig)
-            );
+            stepScriptFiber(f, 0, ctx);
           }
         }
         if (leavingMap) {
@@ -832,8 +917,21 @@ export function GameRunModal({
         return;
       }
       if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey) {
-        resetCurrentMap();
-        return;
+        const w = worldRef.current;
+        const mapHasR = scriptsBindKeyCode(activeMap?.scripts, 'KeyR');
+        const entHasR = Boolean(
+          w?.entities.some((ent) => !ent.destroyed && ent.enabled && scriptsBindKeyCode(ent.scripts, 'KeyR'))
+        );
+        const activeUiLayoutObj =
+          project.uiLayouts.find((l) => l.id === (w?.activeUiLayoutId ?? project.activeUiLayoutId)) ??
+          project.uiLayouts[0];
+        const uiHasR = Boolean(
+          activeUiLayoutObj?.elements.some((el) => scriptsBindKeyCode(el.scripts, 'KeyR'))
+        );
+        if (!mapHasR && !entHasR && !uiHasR) {
+          resetCurrentMap();
+          return;
+        }
       }
       const firstPress = !pcKeysRef.current.has(e.code);
       pcKeysRef.current.add(e.code);
@@ -1017,7 +1115,14 @@ export function GameRunModal({
           }
         }
 
-        // Character & Prop movement & physics
+        // Character, Prop & Scripted-Block movement & physics
+        const hasVelocityOrPhysics =
+          Math.abs(ent.vx) > 0.01 ||
+          Math.abs(ent.vy) > 0.01 ||
+          Math.abs(ent.scriptVxImpulse) > 0.01 ||
+          Math.abs(ent.scriptVyImpulse) > 0.01 ||
+          getEnabledComponent(ent, 'physics') !== undefined;
+
         if (
           (ent.objectType === 'character' || ent.objectType === 'prop') &&
           ent.characterConfig &&
@@ -1038,9 +1143,19 @@ export function GameRunModal({
           frameSolidHits.set(ent.id, solidHits);
           if (cfg.controlMode === 'player') {
             if (cfg.perspective === 'platformer') {
-              ent.vx = rawInputX * speed;
-              if (rawInputX > 0.1) ent.facingX = 1;
-              else if (rawInputX < -0.1) ent.facingX = -1;
+              if (Math.abs(rawInputX) > 0.05) {
+                ent.vx = rawInputX * speed;
+                ent.scriptVxImpulse = 0;
+              } else if (Math.abs(ent.scriptVxImpulse) > 0.5) {
+                ent.vx = ent.scriptVxImpulse;
+                ent.scriptVxImpulse *= Math.exp(-(ent.grounded ? 7 : 3) * dt);
+                if (Math.abs(ent.scriptVxImpulse) < 1) ent.scriptVxImpulse = 0;
+              } else {
+                ent.vx = 0;
+                ent.scriptVxImpulse = 0;
+              }
+              if (ent.vx > 1) ent.facingX = 1;
+              else if (ent.vx < -1) ent.facingX = -1;
 
               if (jumpHeld && ent.grounded) {
                 ent.vy = -(cfg.jumpForce || 320);
@@ -1082,10 +1197,26 @@ export function GameRunModal({
                 dx /= mag;
                 dy /= mag;
               }
-              if (dx > 0.1) ent.facingX = 1;
-              else if (dx < -0.1) ent.facingX = -1;
-              moveActorX(ent, dx * speed * dt, solids, boardWidth, solidHits);
-              moveActorY(ent, dy * speed * dt, solids, boardHeight, solidHits);
+              const totalVx = dx * speed + ent.scriptVxImpulse;
+              const totalVy = dy * speed + ent.scriptVyImpulse;
+              ent.vx = totalVx;
+              ent.vy = totalVy;
+              if (totalVx > 1) ent.facingX = 1;
+              else if (totalVx < -1) ent.facingX = -1;
+              moveActorX(ent, totalVx * dt, solids, boardWidth, solidHits);
+              moveActorY(ent, totalVy * dt, solids, boardHeight, solidHits);
+              if (Math.abs(ent.scriptVxImpulse) > 0.5) {
+                ent.scriptVxImpulse *= Math.exp(-6 * dt);
+                if (Math.abs(ent.scriptVxImpulse) < 1) ent.scriptVxImpulse = 0;
+              } else {
+                ent.scriptVxImpulse = 0;
+              }
+              if (Math.abs(ent.scriptVyImpulse) > 0.5) {
+                ent.scriptVyImpulse *= Math.exp(-6 * dt);
+                if (Math.abs(ent.scriptVyImpulse) < 1) ent.scriptVyImpulse = 0;
+              } else {
+                ent.scriptVyImpulse = 0;
+              }
             }
           } else if (cfg.controlMode === 'movement') {
             const pat = cfg.movementPattern;
@@ -1150,11 +1281,7 @@ export function GameRunModal({
                 ent.grounded = true;
               }
             }
-          } else if (
-            physicsComp !== undefined ||
-            Math.abs(ent.vx) > 0.01 ||
-            Math.abs(ent.vy) > 0.01
-          ) {
+          } else if (hasVelocityOrPhysics) {
             if (physicsComp !== undefined && cfg.perspective === 'platformer') {
               ent.vy = Math.min(1600, ent.vy + effectiveGravity * dt);
             }
@@ -1191,6 +1318,41 @@ export function GameRunModal({
             cfg.perspective === 'platformer' ? !ent.grounded && ent.vy < -5 : false;
           ent.isFalling =
             cfg.perspective === 'platformer' ? !ent.grounded && ent.vy > 5 : false;
+        } else if (!ent.parentId && hasVelocityOrPhysics) {
+          const prevX = ent.x;
+          const prevY = ent.y;
+          const physicsComp = getEnabledComponent(ent, 'physics');
+          const solidHits = new Set<string>();
+          frameSolidHits.set(ent.id, solidHits);
+          const entSolids = solids.filter((s) => s.id !== ent.id);
+          if (physicsComp !== undefined) {
+            const gravMult = Math.max(0, Number(physicsComp.settings.gravityMult ?? 1) || 0);
+            ent.vy = Math.min(1600, ent.vy + 900 * gravMult * world.gravityScale * dt);
+          }
+          if (Math.abs(ent.vx) > 0.01) {
+            moveActorX(ent, ent.vx * dt, entSolids, boardWidth, solidHits);
+          }
+          if (Math.abs(ent.vy) > 0.01) {
+            const hitY = moveActorY(ent, ent.vy * dt, entSolids, boardHeight, solidHits);
+            if (hitY) {
+              if (ent.vy > 0) {
+                ent.vy = 0;
+                ent.grounded = true;
+              } else if (ent.vy < 0) {
+                ent.vy = 0;
+              }
+            } else {
+              ent.grounded = false;
+            }
+            if (ent.y >= boardHeight - ent.height) {
+              ent.y = boardHeight - ent.height;
+              ent.vy = 0;
+              ent.grounded = true;
+            }
+          }
+          ent.isMoving = Math.abs(ent.x - prevX) > 0.05 || Math.abs(ent.y - prevY) > 0.05;
+          ent.isJumping = !ent.grounded && ent.vy < -5;
+          ent.isFalling = !ent.grounded && ent.vy > 5;
         } else {
           ent.isMoving = false;
           ent.isJumping = false;
@@ -1322,9 +1484,7 @@ export function GameRunModal({
 
       for (const fiber of fibersRef.current) {
         if (!fiber.done) {
-          stepScriptFiber(fiber, dt, ctx, (c, oid, trig, param, _dup, cid) =>
-            enqueueScriptsForTrigger(c, oid, trig, param, false, cid)
-          );
+          stepScriptFiber(fiber, dt, ctx);
         }
       }
 
@@ -1350,7 +1510,9 @@ export function GameRunModal({
         const spawns = world.pendingSpawnQueue.splice(0);
         for (const s of spawns) {
           world.entities.push(s);
-          enqueueScriptsForTrigger('object', s.id, 'on-object-create');
+          if (!s.destroyed && s.enabled) {
+            enqueueScriptsForTrigger('object', s.id, 'on-object-create');
+          }
         }
       }
 
@@ -1369,9 +1531,7 @@ export function GameRunModal({
           (f) => !f.done && destroys.some((d) => d.id === f.ownerId)
         );
         for (const df of destroyFibers) {
-          stepScriptFiber(df, 0, ctx, (c, oid, trig) =>
-            enqueueScriptsForTrigger(c, oid, trig)
-          );
+          stepScriptFiber(df, 0, ctx);
         }
         world.entities = world.entities.filter((e) => !e.destroyed);
       }
@@ -1691,7 +1851,9 @@ export function GameRunModal({
       : project.mobileControls.visibility === 'hidden'
       ? false
       : isTouchDevice;
-  const shouldShowHud = frameSnap.uiOverlayVisible ?? showHudOverride ?? defaultShowHud;
+  const showTouchControls = frameSnap.uiOverlayVisible ?? showHudOverride ?? defaultShowHud;
+  const showCustomUi = frameSnap.uiOverlayVisible ?? showHudOverride ?? true;
+  const shouldShowHud = showTouchControls || showCustomUi;
 
   const playerActors = frameSnap.entities.filter(
     (a) =>
@@ -1984,8 +2146,18 @@ export function GameRunModal({
                       const touchPanelComp = getEnabledComponent(ent, 'touch-panel');
                       const dragComp = getEnabledComponent(ent, 'drag-and-drop');
 
+                      const hasTouchScript = ent.scripts.some(
+                        (s) =>
+                          s.enabled &&
+                          s.events.some(
+                            (ev) =>
+                              !ev.detached &&
+                              (ev.trigger === 'on-touch-down' || ev.trigger === 'on-touch-up')
+                          )
+                      );
+
                       const isPointerInteractive = Boolean(
-                        touchableComp || touchPanelComp || dragComp
+                        touchableComp || touchPanelComp || dragComp || hasTouchScript
                       );
 
                       const entOpacity = ent.opacity / 100;
@@ -2016,6 +2188,9 @@ export function GameRunModal({
                             isPointerInteractive
                               ? (e) => {
                                   e.stopPropagation();
+                                  if (!dragComp) {
+                                    e.currentTarget.setPointerCapture(e.pointerId);
+                                  }
                                   pendingTriggerQueueRef.current.push({
                                     ownerContext: 'object',
                                     ownerId: ent.id,
@@ -2037,6 +2212,18 @@ export function GameRunModal({
                               : undefined
                           }
                           onPointerUp={
+                            isPointerInteractive && !dragComp
+                              ? (e) => {
+                                  e.stopPropagation();
+                                  pendingTriggerQueueRef.current.push({
+                                    ownerContext: 'object',
+                                    ownerId: ent.id,
+                                    trigger: 'on-touch-up',
+                                  });
+                                }
+                              : undefined
+                          }
+                          onPointerCancel={
                             isPointerInteractive && !dragComp
                               ? (e) => {
                                   e.stopPropagation();
@@ -2118,6 +2305,64 @@ export function GameRunModal({
                   </div>
                 );
               })}
+
+              {/* Fallback layer for spawned entities whose layerId does not match any visible map layer */}
+              {(() => {
+                const visibleLayerIds = new Set(
+                  activeMap.layers.filter((l) => l.visible).map((l) => l.id)
+                );
+                const unmatched = frameSnap.entities.filter(
+                  (ent) => !ent.destroyed && ent.enabled && !visibleLayerIds.has(ent.layerId)
+                );
+                if (unmatched.length === 0) return null;
+                return (
+                  <div className="absolute inset-0 pointer-events-none">
+                    {unmatched.map((ent) => {
+                      const tint =
+                        ent.tintColor && ent.tintColor.toUpperCase() !== '#FFFFFF'
+                          ? ent.tintColor
+                          : null;
+                      return (
+                        <div
+                          key={ent.id}
+                          style={{
+                            transform: `translate3d(${ent.x}px, ${ent.y}px, 0)`,
+                            width: `${ent.width}px`,
+                            height: `${ent.height}px`,
+                            opacity: ent.opacity / 100,
+                          }}
+                          className="absolute top-0 left-0 flex items-center justify-center pointer-events-none"
+                        >
+                          {ent.spriteUrl ? (
+                            <img
+                              src={ent.spriteUrl}
+                              alt={ent.name}
+                              referrerPolicy="no-referrer"
+                              className={`w-full h-full ${
+                                ent.textureFit === 'cover' ? 'object-cover' : 'object-fill'
+                              } ${
+                                project.textureFilter === 'nearest'
+                                  ? '[image-rendering:pixelated]'
+                                  : ''
+                              }`}
+                            />
+                          ) : (
+                            <div
+                              style={tint ? { backgroundColor: tint } : undefined}
+                              className="w-full h-full bg-[#262932]/85 border border-[#4B5563] flex items-center justify-center"
+                            >
+                              <ObjectTypeGlyph
+                                type={ent.objectType}
+                                className="w-4 h-4 text-black"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
 
               {/* Projectiles */}
               {frameSnap.projectiles.map((p) => (
@@ -2237,7 +2482,18 @@ export function GameRunModal({
                   const ov = frameSnap.uiElementOverrides[el.id];
                   if (ov?.enabled === false || ov?.visible === false) return null;
                   if (el.type === 'interact-button' && !nearbyInteractPrompt) return null;
-                  if (!shouldShowHud && el.type !== 'interact-button') return null;
+                  const isTouchControlEl =
+                    el.type === 'joystick' ||
+                    el.type === 'move-button' ||
+                    el.type === 'jump-button';
+                  if (el.type !== 'interact-button') {
+                    if (isTouchControlEl && !showTouchControls && ov?.visible !== true) {
+                      return null;
+                    }
+                    if (!isTouchControlEl && !showCustomUi && ov?.visible !== true) {
+                      return null;
+                    }
+                  }
 
                 const sprite = el.spriteAssetId ? imagesById.get(el.spriteAssetId) : undefined;
                 const dir = el.direction ?? 'right';

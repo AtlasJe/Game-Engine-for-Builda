@@ -64,6 +64,7 @@ interface GameUiEditorModalProps {
   projectOrientation?: GameOrientation;
   variables?: GameVariable[];
   variableTables?: GameVariableTable[];
+  mapNames?: string[];
   onSaveAsset: (asset: UniversalAsset) => Promise<void> | void;
   onClose: () => void;
   onApply: (layouts: GameUiLayout[], activeLayoutId: string) => void;
@@ -108,6 +109,7 @@ export function GameUiEditorModal({
   projectOrientation = 'responsive',
   variables = [],
   variableTables = [],
+  mapNames = [],
   onSaveAsset,
   onClose,
   onApply,
@@ -206,6 +208,16 @@ export function GameUiEditorModal({
   const selectedElement = useMemo(
     () => activeLayout?.elements.find((e) => e.id === selectedElementId) ?? null,
     [activeLayout, selectedElementId]
+  );
+
+  const uiElementNames = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          layouts.flatMap((l) => l.elements.map((e) => e.name.trim()).filter(Boolean))
+        )
+      ),
+    [layouts]
   );
 
   const drawingAssets = useMemo(() => {
@@ -1950,6 +1962,8 @@ export function GameUiEditorModal({
           variables={variables}
           variableTables={variableTables}
           universalAssets={allAssets}
+          mapNames={mapNames}
+          uiElementNames={uiElementNames}
           onClose={() => setIsScriptMenuOpen(false)}
           onChangeScripts={(nextScripts: ObjectScript[]) =>
             updateSelectedElement({ scripts: nextScripts })

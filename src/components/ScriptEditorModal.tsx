@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Backpack,
   Check,
   ChevronDown,
@@ -72,6 +73,8 @@ interface ScriptEditorModalProps {
   variables?: GameVariable[];
   variableTables?: GameVariableTable[];
   universalAssets?: UniversalAsset[];
+  mapNames?: string[];
+  uiElementNames?: string[];
   onChangeScripts: (next: ObjectScript[]) => void;
   onClose: () => void;
 }
@@ -162,12 +165,21 @@ const COMMAND_LABELS_ES: Partial<Record<ScriptCommandId, string>> = {
 
 const KEY_OPTION_LIST = [
   { value: 'Space', label: 'Space' },
+  { value: 'Enter', label: 'Enter' },
   { value: 'KeyW', label: 'W' },
   { value: 'KeyA', label: 'A' },
   { value: 'KeyS', label: 'S' },
   { value: 'KeyD', label: 'D' },
   { value: 'KeyE', label: 'E' },
   { value: 'KeyF', label: 'F' },
+  { value: 'KeyQ', label: 'Q' },
+  { value: 'KeyR', label: 'R' },
+  { value: 'KeyZ', label: 'Z' },
+  { value: 'KeyX', label: 'X' },
+  { value: 'KeyC', label: 'C' },
+  { value: 'Digit1', label: '1' },
+  { value: 'Digit2', label: '2' },
+  { value: 'Digit3', label: '3' },
   { value: 'ArrowUp', label: 'Arrow Up' },
   { value: 'ArrowDown', label: 'Arrow Down' },
   { value: 'ArrowLeft', label: 'Arrow Left' },
@@ -426,13 +438,30 @@ function setExprInNested(root: ScriptExpr, segments: string[], nextExpr: ScriptE
   return root;
 }
 
+function getDefaultSlotExpr(block: ScriptBlock, slotKey: string): ScriptExpr | undefined {
+  if (slotKey === 'condition') return { kind: 'boolean', value: true };
+  if (slotKey === 'count') return { kind: 'number', value: 5 };
+  if (slotKey === 'fromExpr') return { kind: 'number', value: 1 };
+  if (slotKey === 'toExpr') return { kind: 'number', value: 10 };
+  if (slotKey === 'expr') {
+    return { kind: 'number', value: block.type === 'random-chance' ? 50 : 0 };
+  }
+  if (slotKey.startsWith('arg:') && block.command) {
+    const argKey = slotKey.slice(4);
+    const cmdDef = SCRIPT_COMMAND_OPTIONS.find((c) => c.id === block.command);
+    const argDef = cmdDef?.argKeys.find((a) => a.key === argKey);
+    if (argDef) return cloneScriptExpr(argDef.defaultExpr);
+  }
+  return undefined;
+}
+
 function setExprAtPath(block: ScriptBlock, path: string, nextExpr: ScriptExpr): ScriptBlock {
   const parts = path.split('.');
   const slotKey = parts[0];
   if (parts.length === 1) {
     return setBaseSlotExpr(block, slotKey, nextExpr);
   }
-  const base = getBaseSlotExpr(block, slotKey);
+  const base = getBaseSlotExpr(block, slotKey) ?? getDefaultSlotExpr(block, slotKey);
   if (!base) return block;
   const updated = setExprInNested(base, parts.slice(1), nextExpr);
   return setBaseSlotExpr(block, slotKey, updated);
@@ -635,6 +664,92 @@ type DragPayload =
       dragHeight?: number;
     };
 
+function NumberExprInput({
+  value,
+  readonly,
+  min,
+  widthClass,
+  onChangeNumber,
+}: {
+  value: number;
+  readonly: boolean;
+  min?: number;
+  widthClass?: string;
+  onChangeNumber: (next: number) => void;
+}) {
+  const [rawText, setRawText] = useState<string>(() => String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setRawText(String(value));
+    }
+  }, [value, focused]);
+
+  const commitText = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed === '-' || trimmed === '.' || trimmed === '-.') {
+      setRawText(String(value));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      const finalVal = min !== undefined ? Math.max(min, parsed) : parsed;
+      onChangeNumber(finalVal);
+      setRawText(String(finalVal));
+    } else {
+      setRawText(String(value));
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={rawText}
+      readOnly={readonly}
+      onPointerDown={(e) => e.stopPropagation()}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commitText(rawText);
+      }}
+      onChange={(e) => {
+        const nextRaw = e.target.value;
+        setRawText(nextRaw);
+        const trimmed = nextRaw.trim();
+        if (
+          trimmed !== '' &&
+          trimmed !== '-' &&
+          trimmed !== '.' &&
+          trimmed !== '-.' &&
+          !trimmed.endsWith('.')
+        ) {
+          const parsed = Number(trimmed);
+          if (Number.isFinite(parsed) && (min === undefined || parsed >= min)) {
+            onChangeNumber(parsed);
+          }
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+      style={
+        widthClass
+          ? undefined
+          : { width: `${Math.max(2.4, Math.min(12, rawText.length + 0.9))}ch` }
+      }
+      className={
+        widthClass
+          ? `${widthClass} bg-transparent text-center text-[11px] font-bold text-[#1E293B] focus:outline-none`
+          : 'bg-transparent text-center text-[11px] font-bold text-[#1E293B] focus:outline-none'
+      }
+    />
+  );
+}
+
 export function ScriptEditorModal({
   isOpen,
   ownerLabel,
@@ -651,6 +766,8 @@ export function ScriptEditorModal({
   variables = [],
   variableTables = [],
   universalAssets = [],
+  mapNames = [],
+  uiElementNames = [],
   onChangeScripts,
   onClose,
 }: ScriptEditorModalProps) {
@@ -746,18 +863,179 @@ export function ScriptEditorModal({
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
+  const defaultTriggerForOwner = useMemo<ScriptTriggerType>(() => {
+    if (ownerContext === 'map') return 'on-map-create';
+    if (ownerContext === 'ui') return 'on-touch-down';
+    return 'on-object-create';
+  }, [ownerContext]);
+
+  const hydrateBlockDefaults = useCallback(
+    (block: ScriptBlock): ScriptBlock => {
+      let next: ScriptBlock = block;
+      if (block.type === 'set-local-attr' || block.type === 'add-local-attr') {
+        if (!block.varName && ownerLocalAttributes[0]?.name) {
+          next = { ...next, varName: ownerLocalAttributes[0].name };
+        }
+      } else if (block.type === 'play-anim') {
+        const clips = block.scope === 'player' ? playerClips : ownerClips;
+        if (!block.animName && clips[0]?.name) {
+          next = { ...next, animName: clips[0].name };
+        }
+      } else if (block.type === 'play-audio') {
+        if (!block.audioName && audioAssets[0]?.name) {
+          next = { ...next, audioName: audioAssets[0].name };
+        }
+      } else if (block.type === 'run-command') {
+        if (block.command === 'set-game-var' || block.command === 'add-game-var') {
+          const curVar = block.args?.varName;
+          const valKey = block.command === 'set-game-var' ? 'value' : 'delta';
+          const needsVar =
+            (!curVar || (curVar.kind === 'text' && !curVar.value)) && Boolean(variables[0]?.name);
+          const needsVal = !block.args?.[valKey];
+          if (needsVar || needsVal) {
+            next = {
+              ...next,
+              args: {
+                ...(next.args ?? {}),
+                ...(needsVar ? { varName: { kind: 'text', value: variables[0].name } } : {}),
+                ...(needsVal
+                  ? {
+                      [valKey]: {
+                        kind: 'number',
+                        value: block.command === 'add-game-var' ? 1 : 0,
+                      },
+                    }
+                  : {}),
+              },
+            };
+          }
+        } else if (block.command === 'set-table-cell') {
+          const curTable = block.args?.tableName;
+          const curCol = block.args?.colName;
+          const tName = curTable?.kind === 'text' ? curTable.value : '';
+          const tblObj =
+            variableTables.find((t) => t.name === tName || t.id === tName) ?? variableTables[0];
+          const needsTable = (!tName && Boolean(tblObj?.name));
+          const needsCol =
+            (!curCol || (curCol.kind === 'text' && !curCol.value)) &&
+            Boolean(tblObj?.columns[0]?.name);
+          if (needsTable || needsCol) {
+            next = {
+              ...next,
+              args: {
+                ...(next.args ?? {}),
+                ...(needsTable && tblObj ? { tableName: { kind: 'text', value: tblObj.name } } : {}),
+                ...(needsCol && tblObj?.columns[0]
+                  ? { colName: { kind: 'text', value: tblObj.columns[0].name } }
+                  : {}),
+              },
+            };
+          }
+        } else if (block.command === 'spawn-object') {
+          const curObj = block.args?.objectName;
+          if ((!curObj || (curObj.kind === 'text' && !curObj.value)) && objectAssets[0]?.name) {
+            next = {
+              ...next,
+              args: {
+                ...(next.args ?? {}),
+                objectName: { kind: 'text', value: objectAssets[0].name },
+              },
+            };
+          }
+        } else if (block.command === 'play-audio') {
+          const curAudio =
+            block.audioName ||
+            (block.args?.audioName?.kind === 'text' ? block.args.audioName.value : '');
+          if (!curAudio && audioAssets[0]?.name) {
+            next = {
+              ...next,
+              audioName: audioAssets[0].name,
+              args: {
+                ...(next.args ?? {}),
+                audioName: { kind: 'text', value: audioAssets[0].name },
+              },
+            };
+          }
+        } else if (
+          (block.command === 'show-ui' ||
+            block.command === 'hide-ui' ||
+            block.command === 'set-ui-text') &&
+          uiElementNames[0]
+        ) {
+          const curEl = block.args?.elementName;
+          if (!curEl || (curEl.kind === 'text' && !curEl.value)) {
+            next = {
+              ...next,
+              args: {
+                ...(next.args ?? {}),
+                elementName: { kind: 'text', value: uiElementNames[0] },
+              },
+            };
+          }
+        } else if (block.command === 'change-map' && mapNames[0]) {
+          const curMap = block.args?.mapName;
+          if (!curMap || (curMap.kind === 'text' && !curMap.value)) {
+            next = {
+              ...next,
+              args: {
+                ...(next.args ?? {}),
+                mapName: { kind: 'text', value: mapNames[0] },
+              },
+            };
+          }
+        }
+      }
+
+      if (next.children || next.elseChildren) {
+        next = {
+          ...next,
+          children: next.children ? next.children.map(hydrateBlockDefaults) : undefined,
+          elseChildren: next.elseChildren
+            ? next.elseChildren.map(hydrateBlockDefaults)
+            : undefined,
+        };
+      }
+      return next;
+    },
+    [
+      ownerLocalAttributes,
+      playerClips,
+      ownerClips,
+      audioAssets,
+      variables,
+      variableTables,
+      objectAssets,
+      uiElementNames,
+      mapNames,
+    ]
+  );
+
+  const hydrateScriptDefaults = useCallback(
+    (list: ObjectScript[]): ObjectScript[] =>
+      normalizeObjectScripts(list).map((s) => ({
+        ...s,
+        events: s.events.map((ev) => ({
+          ...ev,
+          blocks: ev.blocks.map(hydrateBlockDefaults),
+        })),
+      })),
+    [hydrateBlockDefaults]
+  );
+
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(draftScripts) !== baselineScriptsJson,
     [draftScripts, baselineScriptsJson]
   );
 
   const handleSaveScripts = useCallback(() => {
-    const normalized = normalizeObjectScripts(draftScriptsRef.current);
-    onChangeScripts(normalized);
-    setBaselineScriptsJson(JSON.stringify(normalized));
+    const hydrated = hydrateScriptDefaults(draftScriptsRef.current);
+    draftScriptsRef.current = hydrated;
+    setDraftScripts(hydrated);
+    onChangeScripts(hydrated);
+    setBaselineScriptsJson(JSON.stringify(hydrated));
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1600);
-  }, [onChangeScripts]);
+  }, [hydrateScriptDefaults, onChangeScripts]);
 
   const handleAttemptClose = useCallback(() => {
     if (JSON.stringify(draftScriptsRef.current) !== baselineScriptsJson) {
@@ -767,19 +1045,22 @@ export function ScriptEditorModal({
     }
   }, [baselineScriptsJson, onClose]);
 
-  const commitScripts = useCallback((next: ObjectScript[]) => {
-    const normalized = normalizeObjectScripts(next);
-    draftScriptsRef.current = normalized;
-    setDraftScripts(normalized);
+  const commitScripts = useCallback(
+    (next: ObjectScript[]) => {
+      const normalized = hydrateScriptDefaults(next);
+      draftScriptsRef.current = normalized;
+      setDraftScripts(normalized);
 
-    const nextHistory = historyRef.current.slice(0, historyIdxRef.current + 1);
-    nextHistory.push(normalized);
-    if (nextHistory.length > 35) nextHistory.shift();
-    historyRef.current = nextHistory;
-    historyIdxRef.current = nextHistory.length - 1;
-    setCanUndo(historyIdxRef.current > 0);
-    setCanRedo(false);
-  }, []);
+      const nextHistory = historyRef.current.slice(0, historyIdxRef.current + 1);
+      nextHistory.push(normalized);
+      if (nextHistory.length > 35) nextHistory.shift();
+      historyRef.current = nextHistory;
+      historyIdxRef.current = nextHistory.length - 1;
+      setCanUndo(historyIdxRef.current > 0);
+      setCanRedo(false);
+    },
+    [hydrateScriptDefaults]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -915,12 +1196,11 @@ export function ScriptEditorModal({
       const target = prev.find((s) => s.id === currentId) ?? prev[0];
       if (!target) {
         const created = updater(createObjectScript('Script 1', true));
-        const next = normalizeObjectScripts([...prev, created]);
+        const next = hydrateScriptDefaults([...prev, created]);
         draftScriptsRef.current = next;
         activeScriptIdRef.current = created.id;
         setDraftScripts(next);
         setActiveScriptId(created.id);
-        onChangeScripts(next);
         const nextHistory = historyRef.current.slice(0, historyIdxRef.current + 1);
         nextHistory.push(next);
         if (nextHistory.length > 35) nextHistory.shift();
@@ -931,12 +1211,11 @@ export function ScriptEditorModal({
         return;
       }
       const now = new Date().toISOString();
-      const next = normalizeObjectScripts(
+      const next = hydrateScriptDefaults(
         prev.map((s) => (s.id === target.id ? { ...updater(s), updatedAt: now } : s))
       );
       draftScriptsRef.current = next;
       setDraftScripts(next);
-      onChangeScripts(next);
 
       const nextHistory = historyRef.current.slice(0, historyIdxRef.current + 1);
       nextHistory.push(next);
@@ -946,7 +1225,7 @@ export function ScriptEditorModal({
       setCanUndo(historyIdxRef.current > 0);
       setCanRedo(false);
     },
-    [onChangeScripts]
+    [hydrateScriptDefaults]
   );
 
   const clientToCanvas = useCallback(
@@ -1058,7 +1337,7 @@ export function ScriptEditorModal({
           document.querySelectorAll<HTMLElement>('[data-hat-attach="1"]')
         );
         let best: SnapTarget | null = null;
-        let bestDist = 52;
+        let bestDist = 60;
         for (const el of hatTargets) {
           const stackId = el.dataset.stackId || '';
           if (payload.kind === 'canvas-hat' && stackId === payload.stackId) continue;
@@ -1092,7 +1371,7 @@ export function ScriptEditorModal({
         const ghostTop = clientY - payload.grabOffsetY;
         const zones = Array.from(document.querySelectorAll<HTMLElement>('[data-snap-zone="1"]'));
         let best: SnapTarget | null = null;
-        let bestDist = 48;
+        let bestDist = 64;
         for (const el of zones) {
           const parentBlockId = el.dataset.parentBlockId || undefined;
           if (parentBlockId && draggedIds.has(parentBlockId)) continue;
@@ -1687,22 +1966,15 @@ export function ScriptEditorModal({
     }
 
     if (activeExpr.kind === 'number') {
-      const strVal = String(activeExpr.value);
       return (
         <span
           {...dropAttrs}
           className={`inline-flex items-center min-w-[26px] h-[22px] px-2 rounded-full bg-white text-[#1E293B] border border-black/15 transition ${highlightRing}`}
         >
-          <input
-            type="number"
+          <NumberExprInput
             value={activeExpr.value}
-            readOnly={readonly}
-            onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) =>
-              updateThisExpr({ kind: 'number', value: Number(e.target.value) || 0 })
-            }
-            style={{ width: `${Math.max(2.2, strVal.length + 0.9)}ch` }}
-            className="bg-transparent text-center text-[11px] font-bold text-[#1E293B] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            readonly={readonly}
+            onChangeNumber={(nextNum) => updateThisExpr({ kind: 'number', value: nextNum })}
           />
         </span>
       );
@@ -2320,7 +2592,7 @@ export function ScriptEditorModal({
         data-insert-index={insertIndex}
         data-owner-block-id={ownerBlockId ?? ''}
         className={`relative transition-all ${
-          isMatched ? 'h-[26px] my-0.5' : 'h-[6px] -my-[3px] z-30'
+          isMatched ? 'h-[26px] my-0.5' : 'h-[12px] -my-[6px] z-30'
         } w-[180px]`}
       >
         {isMatched && (
@@ -2419,20 +2691,17 @@ export function ScriptEditorModal({
             {renderExpr(stackId, block.id, 'expr', block.expr, false, readonly)}
             <span>in</span>
             <span className="inline-flex items-center h-[24px] px-2 rounded-full bg-white text-[#1E293B] border border-black/15">
-              <input
-                type="number"
-                min={0.05}
-                step={0.1}
+              <NumberExprInput
                 value={block.durationSec ?? 0.5}
-                readOnly={readonly}
-                onPointerDown={(e) => e.stopPropagation()}
-                onChange={(e) =>
+                min={0.05}
+                readonly={readonly}
+                widthClass="w-10"
+                onChangeNumber={(nextNum) =>
                   updateBlock((b) => ({
                     ...b,
-                    durationSec: Math.max(0.05, Number(e.target.value) || 0.5),
+                    durationSec: Math.max(0.05, nextNum),
                   }))
                 }
-                className="w-10 bg-transparent text-center text-[11px] font-bold text-[#1E293B] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </span>
             <span>s</span>
@@ -2799,18 +3068,71 @@ export function ScriptEditorModal({
                 ? COMMAND_LABELS_ES[cmdDef.id] ?? cmdDef.label
                 : `run ${COMMAND_LABELS_ES[cmdDef.id] ?? cmdDef.label}`}
             </span>
-            {cmdDef.argKeys.map((arg) => (
-              <span key={arg.key} className="inline-flex items-center gap-1">
-                {renderExpr(
-                  stackId,
-                  block.id,
-                  `arg:${arg.key}`,
-                  block.args?.[arg.key] ?? arg.defaultExpr,
-                  false,
-                  readonly
-                )}
-              </span>
-            ))}
+            {cmdDef.argKeys.map((arg) => {
+              const isMapPicker =
+                cmdDef.id === 'change-map' && arg.key === 'mapName' && mapNames.length > 0;
+              const isUiPicker =
+                (cmdDef.id === 'show-ui' ||
+                  cmdDef.id === 'hide-ui' ||
+                  cmdDef.id === 'set-ui-text') &&
+                arg.key === 'elementName' &&
+                uiElementNames.length > 0;
+              const quickPickOptions = isMapPicker
+                ? mapNames.map((n) => ({ value: n, label: n }))
+                : isUiPicker
+                ? uiElementNames.map((n) => ({ value: n, label: n }))
+                : null;
+              const curArgExpr = block.args?.[arg.key] ?? arg.defaultExpr;
+              const curTextVal = curArgExpr.kind === 'text' ? curArgExpr.value : '';
+
+              return (
+                <span key={arg.key} className="inline-flex items-center gap-1">
+                  {renderExpr(
+                    stackId,
+                    block.id,
+                    `arg:${arg.key}`,
+                    curArgExpr,
+                    false,
+                    readonly
+                  )}
+                  {quickPickOptions && !readonly && (
+                    <button
+                      type="button"
+                      title={isMapPicker ? 'Pick existing map' : 'Pick existing UI element'}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setContextMenu(null);
+                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        const menuWidth = 176;
+                        const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
+                        const left = Math.min(rect.left, maxLeft);
+                        const spaceBelow = window.innerHeight - rect.bottom;
+                        const top = spaceBelow >= 190 ? rect.bottom + 4 : Math.max(8, rect.top - 190);
+                        setOpenDropdown({
+                          left,
+                          top,
+                          accentColor: '#4C97FF',
+                          value: curTextVal,
+                          options: quickPickOptions,
+                          onSelect: (val) =>
+                            updateBlock((b) => ({
+                              ...b,
+                              args: {
+                                ...(b.args ?? {}),
+                                [arg.key]: { kind: 'text', value: val },
+                              },
+                            })),
+                        });
+                      }}
+                      className="w-[22px] h-[22px] rounded-full bg-black/20 hover:bg-black/35 border border-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronDown className="w-3 h-3" />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
           </>
         );
       }
@@ -3003,20 +3325,17 @@ export function ScriptEditorModal({
           <>
             <span>wait</span>
             <span className="inline-flex items-center h-[24px] px-2 rounded-full bg-white text-[#1E293B] border border-black/15">
-              <input
-                type="number"
-                min={0.05}
-                step={0.1}
+              <NumberExprInput
                 value={block.durationSec ?? 1}
-                readOnly={readonly}
-                onPointerDown={(e) => e.stopPropagation()}
-                onChange={(e) =>
+                min={0.05}
+                readonly={readonly}
+                widthClass="w-10"
+                onChangeNumber={(nextNum) =>
                   updateBlock((b) => ({
                     ...b,
-                    durationSec: Math.max(0.05, Number(e.target.value) || 1),
+                    durationSec: Math.max(0.05, nextNum),
                   }))
                 }
-                className="w-10 bg-transparent text-center text-[11px] font-bold text-[#1E293B] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </span>
             <span>seconds</span>
@@ -3431,6 +3750,12 @@ export function ScriptEditorModal({
         b.args.tableName = { kind: 'text', value: variableTables[0]?.name ?? '' };
         b.args.colName = { kind: 'text', value: variableTables[0]?.columns[0]?.name ?? '' };
       }
+      if (cmdId === 'change-map' && mapNames[0]) {
+        b.args.mapName = { kind: 'text', value: mapNames[0] };
+      }
+      if ((cmdId === 'show-ui' || cmdId === 'hide-ui' || cmdId === 'set-ui-text') && uiElementNames[0]) {
+        b.args.elementName = { kind: 'text', value: uiElementNames[0] };
+      }
     }
     return b;
   };
@@ -3502,15 +3827,13 @@ export function ScriptEditorModal({
     const cloned = cloneBlockWithNewIds(template);
     updateActiveScript((s) => {
       if (s.events.length === 0) {
-        const detached: ScriptEventStack = {
-          id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          trigger: 'on-object-create',
+        const initialStack: ScriptEventStack = {
+          ...createScriptEventStack(defaultTriggerForOwner),
           blocks: [cloned],
           x: 64,
           y: 64,
-          detached: true,
         };
-        return { ...s, events: [detached] };
+        return { ...s, events: [initialStack] };
       }
       const targetStack =
         [...s.events].reverse().find((ev) => {
@@ -3601,14 +3924,70 @@ export function ScriptEditorModal({
             }
             if (
               (b.type === 'set-attribute' ||
+                b.type === 'add-attribute' ||
+                b.type === 'tween-attribute' ||
                 b.type === 'set-local-attr' ||
+                b.type === 'add-local-attr' ||
+                b.type === 'create-local-var' ||
                 b.type === 'set-local-var') &&
-              b.expr?.kind === 'number' &&
-              b.expr.value === 0
+              (!b.expr || (b.expr.kind === 'number' && b.expr.value === 0))
             ) {
               next[i] = { ...b, expr: cloned };
               inserted = true;
               return next;
+            }
+            if (
+              b.type === 'loop-times' &&
+              (!b.count || (b.count.kind === 'number' && b.count.value === 5))
+            ) {
+              next[i] = { ...b, count: cloned };
+              inserted = true;
+              return next;
+            }
+            if (
+              b.type === 'random-chance' &&
+              (!b.expr || (b.expr.kind === 'number' && b.expr.value === 50))
+            ) {
+              next[i] = { ...b, expr: cloned };
+              inserted = true;
+              return next;
+            }
+            if (b.type === 'loop-for-range') {
+              if (!b.fromExpr || (b.fromExpr.kind === 'number' && b.fromExpr.value === 1)) {
+                next[i] = { ...b, fromExpr: cloned };
+                inserted = true;
+                return next;
+              }
+              if (!b.toExpr || (b.toExpr.kind === 'number' && b.toExpr.value === 10)) {
+                next[i] = { ...b, toExpr: cloned };
+                inserted = true;
+                return next;
+              }
+            }
+            if (b.type === 'run-command' && b.command) {
+              const cmdDef = SCRIPT_COMMAND_OPTIONS.find((c) => c.id === b.command);
+              if (cmdDef) {
+                const skipKeys = new Set(['varName', 'tableName', 'colName', 'objectName', 'audioName', 'mapName', 'elementName']);
+                for (let kIdx = cmdDef.argKeys.length - 1; kIdx >= 0; kIdx--) {
+                  const argDef = cmdDef.argKeys[kIdx];
+                  if (skipKeys.has(argDef.key)) continue;
+                  const curVal = b.args?.[argDef.key];
+                  const isDefault =
+                    !curVal ||
+                    (curVal.kind === argDef.defaultExpr.kind &&
+                      'value' in curVal &&
+                      'value' in argDef.defaultExpr &&
+                      curVal.value === argDef.defaultExpr.value);
+                  if (isDefault) {
+                    next[i] = {
+                      ...b,
+                      args: { ...(b.args ?? {}), [argDef.key]: cloned },
+                    };
+                    inserted = true;
+                    return next;
+                  }
+                }
+              }
             }
           }
         }
@@ -3632,12 +4011,10 @@ export function ScriptEditorModal({
             ...s,
             events: [
               {
-                id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                trigger: 'on-object-create',
+                ...createScriptEventStack(defaultTriggerForOwner),
                 blocks: [ifBlk],
                 x: 64,
                 y: 64,
-                detached: true,
               },
             ],
           };
@@ -3930,7 +4307,7 @@ export function ScriptEditorModal({
     ];
 
     return items.filter((item) => item.keywords.toLowerCase().includes(q));
-  }, [paletteSearch, contextualTriggers, ownerContext, audioAssets, objectAssets, ownerClips, playerClips, ownerLocalAttributes, variables, variableTables]);
+  }, [paletteSearch, contextualTriggers, ownerContext, audioAssets, objectAssets, ownerClips, playerClips, ownerLocalAttributes, variables, variableTables, mapNames, uiElementNames]);
 
   if (!isOpen) return null;
 
@@ -4267,18 +4644,9 @@ export function ScriptEditorModal({
                   <div className="w-full border-t border-white/10 pt-3 flex flex-col items-start gap-3">
                     {renderPaletteBlock(makeCommandBlock('broadcast'))}
                   </div>
-                  {ownerContext === 'object' && (!ownerHasTouchable || !ownerHasInteraction) && (
+                  {ownerContext === 'object' && !ownerHasInteraction && (
                     <p className="text-[10px] text-[#9CA4BA] leading-relaxed pt-1">
-                      {!ownerHasTouchable && !ownerHasInteraction
-                        ? 'Add the Touchable or Interaction component to the object to use On Touch, On Release, or On Interact.'
-                        : !ownerHasTouchable
-                        ? 'Add the Touchable component to use On Touch and On Release.'
-                        : 'Add the Interaction component to use On Interact.'}
-                    </p>
-                  )}
-                  {ownerContext === 'ui' && !ownerHasTouchable && (
-                    <p className="text-[10px] text-[#9CA4BA] leading-relaxed pt-1">
-                      Enable "Detect touch" on this UI element to use On Touch and On Release.
+                      Add the Interaction component to use On Interact.
                     </p>
                   )}
                 </div>
@@ -4651,12 +5019,43 @@ export function ScriptEditorModal({
                     <div
                       data-hat-attach="1"
                       data-stack-id={ev.id}
-                      className={`transition-all ${
+                      className={`transition-all flex items-center gap-2 ${
                         isHatAttachHighlighted
-                          ? 'h-[34px] w-[190px] mb-1 rounded-tl-[22px] rounded-tr-[10px] rounded-b-[4px] bg-[#FFBF00]/40 border-2 border-white/85'
-                          : 'h-[8px] w-[140px]'
+                          ? 'h-[36px] w-[220px] mb-1 px-2.5 rounded-tl-[22px] rounded-tr-[10px] rounded-b-[4px] bg-[#FFBF00]/45 border-2 border-white/85 text-[11px] font-bold text-white'
+                          : 'mb-1.5 px-2.5 py-1 rounded-full bg-[#78350F]/85 border border-[#FBBF24]/60 text-[10px] font-semibold text-[#FDE68A]'
                       }`}
-                    />
+                    >
+                      <AlertTriangle className="w-3 h-3 text-[#FBBF24] shrink-0" />
+                      <span>
+                        {isHatAttachHighlighted
+                          ? 'Drop Event hat here'
+                          : "Not attached to an Event (won't run)"}
+                      </span>
+                      {!isHatAttachHighlighted && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateActiveScript((s) => ({
+                              ...s,
+                              events: s.events.map((item) =>
+                                item.id === ev.id
+                                  ? {
+                                      ...item,
+                                      detached: false,
+                                      trigger: item.trigger || defaultTriggerForOwner,
+                                    }
+                                  : item
+                              ),
+                            }));
+                          }}
+                          className="ml-1 px-2 py-0.5 rounded-full bg-[#FFBF00] hover:bg-[#F59E0B] text-[#1E293B] text-[10px] font-extrabold cursor-pointer shrink-0"
+                        >
+                          + Attach
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   <div className="flex flex-col items-start -mt-[1px]">

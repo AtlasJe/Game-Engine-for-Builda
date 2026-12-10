@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowLeft,
@@ -138,6 +138,23 @@ export function ProjectViewport({
 }: ProjectViewportProps) {
   const [openedMapId, setOpenedMapId] = useState<string | null>(null);
   const [runModalMapId, setRunModalMapId] = useState<string | null>(null);
+
+  const mapNames = useMemo(
+    () => project.maps.map((m) => m.name.trim()).filter(Boolean),
+    [project.maps]
+  );
+
+  const uiElementNames = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (project.uiLayouts ?? []).flatMap((l) =>
+            l.elements.map((el) => el.name.trim()).filter(Boolean)
+          )
+        )
+      ),
+    [project.uiLayouts]
+  );
   const [isVariablesOpen, setIsVariablesOpen] = useState(false);
   const [isUiEditorOpen, setIsUiEditorOpen] = useState(false);
   const [isNewMapOpen, setIsNewMapOpen] = useState(false);
@@ -331,6 +348,8 @@ export function ProjectViewport({
           variables={project.variables ?? []}
           variableTables={project.variableTables ?? []}
           teams={project.teams ?? []}
+          mapNames={mapNames}
+          uiElementNames={uiElementNames}
           onUpdateTeams={onUpdateTeams}
           onBack={() => setOpenedMapId(null)}
           onOpenAssets={onOpenAssets}
@@ -391,6 +410,7 @@ export function ProjectViewport({
           projectOrientation={project.orientation}
           variables={project.variables ?? []}
           variableTables={project.variableTables ?? []}
+          mapNames={mapNames}
           onSaveAsset={onSaveAsset}
           onClose={() => setIsUiEditorOpen(false)}
           onApply={(nextLayouts, nextActiveId) => {
@@ -741,6 +761,8 @@ export function ProjectViewport({
         variables={project.variables ?? []}
         variableTables={project.variableTables ?? []}
         teams={project.teams ?? []}
+        mapNames={mapNames}
+        uiElementNames={uiElementNames}
         onClose={() => setEditingMap(null)}
         onSave={(mapId, updates) => {
           onUpdateMap(mapId, updates);
